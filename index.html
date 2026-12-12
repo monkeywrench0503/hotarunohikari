@@ -459,9 +459,6 @@
       <button type="button" class="style-card" role="radio" aria-checked="false" data-style="house" data-name="ハウス">
         ハウス
       </button>
-      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="breakbeats" data-name="ブレイクビーツ">
-        ブレイクビーツ
-      </button>
       <button type="button" class="style-card" role="radio" aria-checked="false" data-style="drumnbass" data-name="ドラムンベース">
         ドラムンベース
       </button>
@@ -562,7 +559,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新22）</span>
+    <span class="version">2026-12-12版（更新23）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -596,7 +593,7 @@
   var state = "idle";            // idle | armed | ringing
   var targetAt = null;           // ms timestamp of the alarm
   var previewing = false;
-  var styleId = "orchestra";     // one of the 16 arrangements, or "random"
+  var styleId = "orchestra";     // one of the 15 arrangements, or "random"
   var resolvedStyle = "orchestra"; // the arrangement "random" currently means
   var lastRandom = null;         // last random pick (never repeated back to back)
   var choirOn = true;            // wordless "ah" choir always layered, faintly, on every arrangement
@@ -680,7 +677,6 @@
     bossanova:   { beat: 0.64, reverb: 0.24, trim: 1.02 },
     electronica: { beat: 0.632, reverb: 0.30, trim: 0.88 },
     house:       { beat: 0.612, reverb: 0.18, trim: 0.86 },
-    breakbeats:  { beat: 0.638, reverb: 0.18, trim: 0.88 },
     drumnbass:   { beat: 0.625, reverb: 0.24, trim: 0.87 },
     bigband:     { beat: 0.625, reverb: 0.26, trim: 0.92 }
   };
@@ -690,12 +686,12 @@
     disco: "ディスコ", soul: "ソウル", acidjazz: "アシッドジャズ",
     gospel: "ゴスペル", bossanova: "ボサノヴァ",
     electronica: "エレクトロニカ", house: "ハウス",
-    breakbeats: "ブレイクビーツ", drumnbass: "ドラムンベース",
+    drumnbass: "ドラムンベース",
     bigband: "ビッグバンド"
   };
   var BAND_STYLES = ["pops", "reggae", "hiphop", "citypop",
                      "disco", "soul", "acidjazz", "gospel", "bossanova",
-                     "electronica", "house", "breakbeats", "drumnbass",
+                     "electronica", "house", "drumnbass",
                      "bigband"];
 
   // The arrangement that will actually sound: for "random" it is the
@@ -1489,12 +1485,6 @@
         sustain(env, n[0] + 12, start, dur * 0.94, 0.032,
           { type: "sine", detunes: [0], attack: 0.03, release: 0.16, vibratoGain: hvib });
         pluck(env, n[0], start, 0.13, Math.max(1.6, dur + 0.9), RHODES_HARM);
-      } else if (style === "breakbeats") {
-        // Rhodes lead with a warm synth shadow, over the chopped break
-        pluck(env, n[0], start, 0.28, Math.max(2.0, dur + 1.2), RHODES_HARM);
-        pluck(env, n[0] + 12, start, 0.05, 1.5, RHODES_HARM);
-        sustain(env, n[0], start, dur * 0.92, 0.045,
-          { type: "triangle", detunes: [0], attack: 0.05, release: 0.2 });
       } else if (style === "drumnbass") {
         // liquid flute lead floating over the fast hats
         var fvib = makeVibrato(env, start, dur + 0.25, 8);
@@ -1767,13 +1757,6 @@
               { detunes: [-5, 5], cutoff: 1950, attack: 0.4, release: 0.4, swell: true });
           });
           pluck(env, seventhOf(seg), start + 0.04, 0.026, 2.0, RHODES_HARM);
-        } else if (style === "breakbeats") {
-          seg.tones.forEach(function (m, i) {
-            pluck(env, m + 12, start + i * 0.013, 0.046, 2.6, RHODES_HARM);
-            sustain(env, m + 12, start, dur, 0.009,
-              { detunes: [-5, 5], cutoff: 1700, attack: 0.45, release: 0.45, swell: true });
-          });
-          pluck(env, seventhOf(seg), start + 0.045, 0.028, 2.2, RHODES_HARM);
         } else if (style === "drumnbass") {
           // atmospheric pad over a detuned Reese-style bass
           seg.tones.forEach(function (m) {
@@ -1993,25 +1976,6 @@
             });
           }
           if (phraseStart) crash(env, t, 0.05);
-        } else if (style === "breakbeats") {
-          // a chopped funk break slowed right down: syncopated kick,
-          // ghost snares, swung 16th hats, busy little bassline
-          var bSwing = Math.round(pos * 4) % 2 === 1 ? beatSec * 0.06 : 0;
-          hat(env, t + bSwing, isBeat ? 0.026 : 0.016, bb === 3.5);
-          if (bb === 0 || bb === 2.5) kick(env, t, 0.52);
-          if (bb === 1.75 && bar % 2 === 1) kick(env, t, 0.3);
-          if (bb === 1 || bb === 3) snare(env, t, 0.2);
-          if (bb === 0.75 || bb === 3.5) snare(env, t + bSwing, 0.05);
-          if (bb === 3.75) snare(env, t + bSwing, 0.085);
-          if (bb === 0) bassNote(env, seg2.root - 12, t, beatSec * 0.7, 0.14, { cutoff: 600 });
-          if (bb === 1.5) bassNote(env, seg2.root - 5, t, beatSec * 0.45, 0.115, { cutoff: 600 });
-          if (bb === 2.5) bassNote(env, seg2.root, t, beatSec * 0.45, 0.12, { cutoff: 600 });
-          if (bb === 3.5) bassNote(env, seg2.tones[0] - 12, t, beatSec * 0.4, 0.1, { cutoff: 600 });
-          if (bb === 0.5 || bb === 2.75) {                        // guitar chops
-            seg2.tones.forEach(function (m, i) {
-              pluck(env, m + 12, t + i * 0.007, 0.024, 0.2, GUITAR_HARM);
-            });
-          }
         } else if (style === "drumnbass") {
           // liquid drum'n'bass at half the usual speed: the two-step
           // kick/snare stays spacious, the 16th hats keep it rolling
@@ -2071,7 +2035,7 @@
       var pickupKick = { pops: 0.38, hiphop: 0.34, citypop: 0.36,
                          disco: 0.42, soul: 0.34, acidjazz: 0.36,
                          gospel: 0.34, electronica: 0.34, house: 0.42,
-                         breakbeats: 0.38, drumnbass: 0.38,
+                         drumnbass: 0.38,
                          bigband: 0.16 }[style];
       if (pickupKick) kick(env, at(0), pickupKick);
       if (style === "bossanova") {
@@ -2085,7 +2049,7 @@
                { cutoff: style === "citypop" || style === "acidjazz" ? 700 : 470 });
       var pickupHarm = style === "reggae" || style === "bossanova" ? GUITAR_HARM
         : style === "hiphop" || style === "soul" || style === "citypop" ||
-          style === "house" || style === "breakbeats" ? RHODES_HARM
+          style === "house" ? RHODES_HARM
         : style === "acidjazz" || style === "drumnbass" ? BOX_HARM
         : style === "electronica" ? SYNTH_HARM : PIANO_HARM;
       var pickupPeak = style === "reggae" ? 0.045
@@ -2098,7 +2062,7 @@
         pluck(env, m + 12, at(0) + i * 0.011, pickupPeak, pickupDecay, pickupHarm);
       });
       if (["pops", "citypop", "disco", "acidjazz", "gospel",
-           "breakbeats", "drumnbass", "bigband"].indexOf(style) >= 0) {
+           "drumnbass", "bigband"].indexOf(style) >= 0) {
         // snare fill over the last beat of the final bar (beat 64),
         // swelling into the pickup; the backbeat snare already
         // sitting on beat 64 is the fill's first hit
