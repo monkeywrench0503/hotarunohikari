@@ -392,7 +392,7 @@
 
   <section class="panel" aria-label="アラーム設定">
     <h2>蛍の光を流す時刻</h2>
-    <p class="lead">時刻を決めて「この時刻に設定する」を押すだけ。設定したまま画面をロックしても、その時刻に「蛍の光」が流れるよう音声を保持します。アプリを開き直したときは、タップして音を有効にし直してください。止めなくても5分で自動で止まり、止めるときに延長も選べます。曲調はランダムにもできます。</p>
+    <p class="lead">時刻を決めて「この時刻に設定する」を押すだけ。止めなくても5分で自動で止まり、止めるときに延長も選べます。曲調はランダムにもできます。確実に鳴らすには、画面をつけたまま置いてください（自動で消えないよう保持します）。画面をロックすると、端末によっては音が止まってしまうことがあります。</p>
 
     <div class="time-row">
       <label for="alarmTime">設定時刻</label>
@@ -461,10 +461,10 @@
     <div class="ok-box">
       <div class="ok-head">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke-width="1.8"/><path d="m8 12.5 2.7 2.7L16 9.5"/></svg>
-        このまま画面をロックして大丈夫です
+        設定できました
       </div>
-      <p>設定したまま画面をロックしたり、他のアプリを開いたり、画面が消えたりしても、時刻になると鳴るよう音声を保持しています。止めなくても5分で自動で止まります。</p>
-      <p class="ok-warn">ただし、アプリをスワイプで完全に終了したり開き直したりしたときは、そのままでは鳴りません。開き直したら「タップして音を有効にする」を押してからロックしてください。大事な場面の前に「1分後で試す」で、ロックしたまま鳴るか一度確認するのがおすすめです。本体の音量も上げておいてください。</p>
+      <p>画面が自動で消えないよう保持しているので、このまま画面をつけたまま置いておけば、時刻になると鳴ります。止めなくても5分で自動で止まります。</p>
+      <p class="ok-warn">ロックボタンで画面を消したり、アプリをスワイプで完全に終了したりすると、端末によっては鳴らないことがあります（Webアプリの仕様上の限界です）。確実なのは画面をつけたまま置くことです。本体の音量も上げておいてください。開き直したときは「タップして音を有効にする」を押してください。</p>
     </div>
 
     <div class="actions">
@@ -498,7 +498,7 @@
 
     <div class="voice-box">
       <p class="voice-title">音声メッセージ</p>
-      <p class="voice-lead">参加者の名前を入れておくと、蛍の光が流れ始めて少し経ったころから、たまに「○○さん、今日は楽しめましたか？」と名前を呼びかけて読み上げます。「さん」は自動で付きます。名前はこの端末に保存されます。読み方が違うときは、ひらがなで入れるとその通りに読みます。</p>
+      <p class="voice-lead">読み上げがオンだと、蛍の光が始まって5秒後に「そろそろお時間です」と読み上げます。参加者の名前を入れておくと、そのあと15秒おきに「○○さん、今日は楽しめましたか？」と名前を呼びかけます。「さん」は自動で付きます。声は男性・女性がランダムに切り替わります（端末に男性の日本語音声がある場合）。名前はこの端末に保存されます。読み方が違うときは、ひらがなで入れるとその通りに読みます。</p>
       <div class="voice-toggle-row">
         <span id="voiceToggleLabel">読み上げ</span>
         <div class="segmented" role="group" aria-labelledby="voiceToggleLabel">
@@ -534,7 +534,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新13）</span>
+    <span class="version">2026-12-12版（更新14）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -579,9 +579,11 @@
   var keepAliveWanted = false;   // armed/ringing: keep the session alive
   var keepAliveRetryAt = 0;      // throttle for keep-alive restart attempts
   var keepOsc = null, keepOscGain = null;  // near-silent WebAudio keep-alive
+  var wakeLockSentinel = null;   // screen wake lock while armed/ringing
   var voiceNames = [];           // participants to call out when it rings
   var voiceEnabled = true;       // chosen when setting the alarm
   var voiceTimer = null;         // next voice-message timer while ringing
+  var voiceIntroDone = false;    // the fixed opening line has been spoken
   var voiceToken = 0;            // invalidates stale speech callbacks
   var lastVoicePhrase = -1, lastVoiceName = null;
   var STORAGE_KEY = "hotarunohikari:v1";
@@ -744,7 +746,7 @@
         if (!actx || actx.state !== "running" || previewing) return;
         if (state === "ringing" && Date.now() - lastPlayLoopAt > 800) {
           playLoop(true);
-          scheduleVoiceMessages(9000);
+          scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
         } else if (state === "armed") scheduleAlarmAudio();
       };
     }
@@ -1870,7 +1872,7 @@
      tap: browsers require a user gesture first, which is what the
      unlock button is for. */
   function silentLoopUrl() {
-    var rate = 8000, seconds = 4, samples = rate * seconds;
+    var rate = 22050, seconds = 4, samples = rate * seconds;
     var buf = new ArrayBuffer(44 + samples * 2);
     var view = new DataView(buf);
     function writeStr(off, s) { for (var i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
@@ -1882,11 +1884,11 @@
     view.setUint16(34, 16, true); writeStr(36, "data");
     view.setUint32(40, samples * 2, true);
     for (var i = 0; i < samples; i++) {
-      // 40 Hz at about -41 dBFS: far below audibility on a phone
+      // 40 Hz at about -35 dBFS: far below audibility on a phone
       // speaker (which cannot reproduce 40 Hz anyway), but a clearly
       // real signal, so iOS treats this as genuine media playback
       // rather than silence it may suspend.
-      view.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 40 * i / rate) * 300), true);
+      view.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 40 * i / rate) * 600), true);
     }
     return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
   }
@@ -1902,7 +1904,7 @@
 
   // Near-silent oscillator: keeps the WebAudio graph actively
   // rendering while armed, so the context is less likely to be
-  // suspended when the screen locks. 40 Hz at -63 dB is inaudible.
+  // suspended when the screen locks. 40 Hz at -54 dB is inaudible.
   function ensureKeepOsc() {
     if (!actx || keepOsc) return;
     try {
@@ -1910,7 +1912,7 @@
       keepOsc.type = "sine";
       keepOsc.frequency.value = 40;
       keepOscGain = actx.createGain();
-      keepOscGain.gain.value = 0.0007;
+      keepOscGain.gain.value = 0.002;
       keepOsc.connect(keepOscGain);
       keepOscGain.connect(actx.destination);
       keepOsc.start();
@@ -1987,7 +1989,7 @@
           if (state === "armed") scheduleAlarmAudio();
           else if (state === "ringing" && Date.now() - lastPlayLoopAt > 800) {
             playLoop(true);
-            scheduleVoiceMessages(8000);
+            scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
           }
         });
         navigator.mediaSession.setActionHandler("pause", function () {
@@ -2012,6 +2014,33 @@
     if ("mediaSession" in navigator) {
       try { navigator.mediaSession.playbackState = "none"; } catch (e) {}
     }
+  }
+
+  /* Screen wake lock: on the owner's iPhone the song did not sound
+     with the screen locked, despite every keep-alive above -- a web
+     page cannot guarantee background audio once iOS decides to
+     suspend it. The reliable setup is leaving the screen on, so
+     while armed or ringing we ask the screen not to auto-lock.
+     Manually locking the screen can still silence it; the on-screen
+     guidance says so plainly. */
+  function requestWakeLock() {
+    if (wakeLockSentinel || document.hidden) return;
+    if (!("wakeLock" in navigator) || !navigator.wakeLock.request) return;
+    try {
+      navigator.wakeLock.request("screen").then(function (sentinel) {
+        wakeLockSentinel = sentinel;
+        sentinel.addEventListener("release", function () {
+          if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+        });
+        if (state === "idle") releaseWakeLock();
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function releaseWakeLock() {
+    if (!wakeLockSentinel) return;
+    var sentinel = wakeLockSentinel;
+    wakeLockSentinel = null;
+    try { sentinel.release(); } catch (e) {}
   }
 
   function scheduleBufferAlarm(buf, forTarget, style) {
@@ -2138,7 +2167,7 @@
     function after() {
       if (state === "ringing") {
         playLoop();
-        scheduleVoiceMessages(9000);
+        scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
       } else if (state === "armed") scheduleAlarmAudio();
       updateUnlock();
     }
@@ -2147,15 +2176,18 @@
   }
 
   /* ---------- voice message ----------
-     While the song rings, every so often a synthesized voice calls
-     out one participant by name ("○○さん、…") with a randomly chosen
-     closing-time line. The first call comes a little after the song
-     starts, then at long random intervals, so it surprises rather
-     than nags. The song ducks under the voice. Names and the on/off
-     choice are saved on this device. Note: speechSynthesis cannot be
-     pre-scheduled like the song, so if the screen is locked the calls
-     may wait until the phone is next unlocked; the song itself is
-     pre-scheduled and rings regardless. */
+     When the song starts and voice messages are on, a fixed opening
+     line ("そろそろお時間です。") is spoken 5 seconds in, whether or
+     not any names are registered. After that, every 15 seconds a
+     synthesized voice calls out one participant by name ("○○さん、…")
+     with a randomly chosen closing-time line. The voice is simply
+     layered over the song (the song barely dips). Names and the
+     on/off choice are saved on this device. Note: speechSynthesis
+     cannot be pre-scheduled like the song, so if the screen is
+     locked the calls may wait until the phone is next unlocked. */
+  var VOICE_INTRO = "そろそろお時間です。";
+  var VOICE_INTRO_DELAY_MS = 5000;    // opening line, after the song starts
+  var VOICE_INTERVAL_MS = 15000;      // then a random call every 15 seconds
   var VOICE_PHRASES = [
     "今日は楽しめましたか？",
     "そろそろ時間ですが、飲み足りないですか？",
@@ -2182,21 +2214,121 @@
     "帰ったら、ちゃんとお風呂に入ってくださいね。",
     "今日のところは、このへんでいかがですか？",
     "二次会は、また今度にしましょう。",
-    "飲みすぎ注意ですよ。本当に注意ですよ。"
+    "飲みすぎ注意ですよ。本当に注意ですよ。",
+    "お子さんも、そろそろ眠そうですよ。",
+    "明日の朝、後悔しないでくださいね。",
+    "タクシー、呼んでおきましょうか？",
+    "帰り道、気をつけてくださいね。",
+    "今日の思い出は、ここまでで十分ですよ。",
+    "蛍が、もう何周もしていますよ。",
+    "そろそろ、椅子から立ちましょう。",
+    "飲み物は、もう注文しないでくださいね。",
+    "お店の電気も、消えたがっていますよ。",
+    "明日も元気に起きられますか？",
+    "そろそろ、帰る支度を始めましょう。",
+    "話の続きは、また今度聞かせてください。",
+    "今日は、いい夜でしたね。そろそろです。",
+    "お財布、出しっぱなしになっていませんか？",
+    "そろそろ、お開きの挨拶をしましょう。",
+    "眠くなる前に、帰りましょう。",
+    "ホタルノヒカリ、まだ流れてますよ。",
+    "帰ったら、水分補給してくださいね。",
+    "そろそろ、二次会の話はやめましょう。",
+    "明日の予定、覚えていますか？",
+    "お子さんの寝る時間、過ぎていませんか？",
+    "そろそろ、コートの準備をしましょう。",
+    "最後の一口にしましょう。",
+    "帰りは、歩いて帰れますか？",
+    "そろそろ、みんなで写真を撮って締めましょう。",
+    "今日の締めは、蛍の光で決まりです。"
   ];
   var speechUtterances = [], speechResumeTimer = null, speechRestoreTimer = null;
   var speechPrimed = false;
+  var lastSpeechGender = null, speechGenderStreak = 0;
 
-  function pickVoiceText(fallbackName) {
-    var pool = voiceNames.length ? voiceNames : [fallbackName || "みなさん"];
-    var name = pool[Math.floor(Math.random() * pool.length)];
-    if (pool.length > 1 && name === lastVoiceName) {
-      name = pool[(pool.indexOf(name) + 1) % pool.length];
+  /* Male / female voice switching: speechSynthesis voices carry no
+     gender field, so classify the Japanese voices by their well-known
+     names (iOS: Kyoko / Otoya, Windows & Edge: Haruka, Nanami /
+     Ichiro, Keita, and so on). When both a male and a female voice
+     exist, each message randomly picks one (never the same gender
+     three times in a row, so the switching is actually heard). When
+     the device has no male Japanese voice, it stays female-only. */
+  var FEMALE_VOICE_HINTS = ["female", "女性", "kyoko", "haruka", "ayumi",
+    "sayaka", "nanami", "aoi", "mayu", "shiori", "mizuki", "kazuha",
+    "tomoko", "yuki", "sakura", "google 日本語", "google japanese"];
+  var MALE_VOICE_HINTS = ["male", "男性", "otoya", "ichiro", "hattori",
+    "keita", "daichi", "naoki", "takumi", "hiroshi", "kenji", "ryota",
+    "sota", "kenta", "yuji", "takashi"];
+  function classifySpeechVoice(voice) {
+    var s = ((voice.name || "") + " " + (voice.voiceURI || "")).toLowerCase();
+    var i;
+    // female first: "female" contains "male"
+    for (i = 0; i < FEMALE_VOICE_HINTS.length; i++) {
+      if (s.indexOf(FEMALE_VOICE_HINTS[i]) !== -1) return "female";
     }
-    lastVoiceName = name;
+    for (i = 0; i < MALE_VOICE_HINTS.length; i++) {
+      if (s.indexOf(MALE_VOICE_HINTS[i]) !== -1) return "male";
+    }
+    return null;
+  }
+  function bestSpeechVoice(pool) {
+    var best = null, bestScore = -Infinity;
+    pool.forEach(function (voice) {
+      var s = ((voice.name || "") + " " + (voice.voiceURI || "")).toLowerCase();
+      var score = 0;
+      if (voice.default) score += 2;
+      if (/enhanced|premium|neural|natural/.test(s)) score += 3;
+      if (s.indexOf("compact") !== -1) score -= 3;
+      if (voice.localService) score += 1;
+      if (score > bestScore) { bestScore = score; best = voice; }
+    });
+    return best;
+  }
+  // Returns { voice, gender, bothAvailable } or null.
+  function pickSpeechVoice() {
+    var voices;
+    try { voices = window.speechSynthesis.getVoices(); } catch (e) { return null; }
+    var ja = voices.filter(function (v) {
+      return v.lang && v.lang.toLowerCase().indexOf("ja") === 0;
+    });
+    if (!ja.length) return null;
+    var males = [], females = [];
+    ja.forEach(function (v) {
+      var g = classifySpeechVoice(v);
+      if (g === "male") males.push(v);
+      else if (g === "female") females.push(v);
+    });
+    if (males.length && females.length) {
+      var gender;
+      if (speechGenderStreak >= 2 && lastSpeechGender) {
+        gender = lastSpeechGender === "male" ? "female" : "male";
+      } else {
+        gender = Math.random() < 0.5 ? "male" : "female";
+      }
+      if (gender === lastSpeechGender) speechGenderStreak++;
+      else { lastSpeechGender = gender; speechGenderStreak = 1; }
+      return { voice: bestSpeechVoice(gender === "male" ? males : females),
+               gender: gender, bothAvailable: true };
+    }
+    if (females.length) {
+      return { voice: bestSpeechVoice(females), gender: "female", bothAvailable: false };
+    }
+    if (males.length) {
+      return { voice: bestSpeechVoice(males), gender: "male", bothAvailable: false };
+    }
+    return { voice: bestSpeechVoice(ja), gender: null, bothAvailable: false };
+  }
+
+  function pickVoiceText() {
     var idx = Math.floor(Math.random() * VOICE_PHRASES.length);
     if (idx === lastVoicePhrase) idx = (idx + 1) % VOICE_PHRASES.length;
     lastVoicePhrase = idx;
+    if (!voiceNames.length) return VOICE_PHRASES[idx];
+    var name = voiceNames[Math.floor(Math.random() * voiceNames.length)];
+    if (voiceNames.length > 1 && name === lastVoiceName) {
+      name = voiceNames[(voiceNames.indexOf(name) + 1) % voiceNames.length];
+    }
+    lastVoiceName = name;
     return name + "さん、" + VOICE_PHRASES[idx];
   }
 
@@ -2221,6 +2353,7 @@
   }
   function stopVoiceMessages() {
     if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; }
+    voiceIntroDone = false;
     cancelSpeech();
   }
 
@@ -2233,18 +2366,11 @@
     var token = voiceToken;
     var utter = new SpeechSynthesisUtterance(text);
     utter.lang = "ja-JP";
-    utter.rate = 0.95;
-    utter.pitch = 1;
+    utter.rate = 1.14;   // about 1.2x the previous 0.95
     utter.volume = 1;
-    try {
-      var voices = window.speechSynthesis.getVoices();
-      for (var i = 0; i < voices.length; i++) {
-        if (voices[i].lang && voices[i].lang.toLowerCase().indexOf("ja") === 0) {
-          utter.voice = voices[i];
-          break;
-        }
-      }
-    } catch (e) {}
+    var picked = pickSpeechVoice();
+    if (picked && picked.voice) utter.voice = picked.voice;
+    utter.pitch = picked && picked.gender === "male" ? 1.0 : 1.08;
     function done() {
       if (token !== voiceToken) return;
       clearSpeechTimers();
@@ -2254,8 +2380,13 @@
     utter.onend = done;
     utter.onerror = done;
     speechUtterances.push(utter);   // keep a reference (GC bug workaround)
-    if (state === "ringing" || previewing) setDuck(0.22);
-    voiceHint.textContent = "「" + text + "」";
+    // the voice is layered over the song; it only dips a touch
+    if (state === "ringing" || previewing) setDuck(0.9);
+    voiceHint.textContent = "「" + text + "」" +
+      (picked && picked.bothAvailable
+        ? "（" + (picked.gender === "male" ? "男性" : "女性") + "の声）"
+        : picked && picked.gender === "female"
+          ? "（この端末では女性の声のみ）" : "");
     try { window.speechSynthesis.resume(); } catch (e) {}
     window.speechSynthesis.speak(utter);
     // Some browsers pause long utterances or never fire onend:
@@ -2266,14 +2397,14 @@
       } catch (e) {}
     }, 4000);
     speechRestoreTimer = setTimeout(done,
-      Math.min(25000, 3000 + text.length * 220));
+      Math.min(25000, 3000 + text.length * 180));
     return true;
   }
 
   // First speak of a session needs a user gesture on iOS; do a silent
   // one while arming so later timer-driven calls are allowed.
   function primeSpeech() {
-    if (speechPrimed || !voiceEnabled || !voiceNames.length) return;
+    if (speechPrimed || !voiceEnabled) return;
     if (!("speechSynthesis" in window)) return;
     speechPrimed = true;
     try {
@@ -2291,16 +2422,25 @@
     } catch (e) {}
   }
 
-  function scheduleVoiceMessages(firstDelayMs) {
+  // Schedules the next spoken line. The first line of a ring is
+  // always the fixed opening line; after that, random name calls
+  // follow every 15 seconds (start to start) while names exist.
+  function scheduleVoiceMessages(delayMs) {
     if (voiceTimer) return;
-    if (!voiceEnabled || !voiceNames.length || state !== "ringing") return;
+    if (!voiceEnabled || state !== "ringing") return;
+    if (voiceIntroDone && !voiceNames.length) return;
     voiceTimer = setTimeout(function () {
       voiceTimer = null;
-      if (!voiceEnabled || !voiceNames.length || state !== "ringing") return;
-      if (!speakText(pickVoiceText())) return;
-      // then only occasionally: every 38-58 seconds
-      scheduleVoiceMessages(38000 + Math.random() * 20000);
-    }, firstDelayMs);
+      if (!voiceEnabled || state !== "ringing") return;
+      if (!voiceIntroDone) {
+        voiceIntroDone = true;
+        if (!speakText(VOICE_INTRO)) return;
+      } else {
+        if (!voiceNames.length) return;
+        if (!speakText(pickVoiceText())) return;
+      }
+      scheduleVoiceMessages(VOICE_INTERVAL_MS);
+    }, delayMs);
   }
 
   function renderNames() {
@@ -2319,7 +2459,11 @@
         voiceNames.splice(i, 1);
         renderNames();
         saveSettings();
-        if (!voiceNames.length) stopVoiceMessages();
+        if (!voiceNames.length && voiceIntroDone) {
+          // no one left to call; keep the opening line done
+          if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; }
+          cancelSpeech();
+        }
         voiceHint.textContent = name + "さんを消しました";
       });
       chip.appendChild(label);
@@ -2346,7 +2490,7 @@
     saveSettings();
     primeSpeech();
     voiceHint.textContent = name + "さんを追加しました";
-    if (state === "ringing") scheduleVoiceMessages(9000);
+    if (state === "ringing") scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
     nameInput.focus();
   }
   addNameBtn.addEventListener("click", addNameFromInput);
@@ -2362,7 +2506,7 @@
     voiceOnBtn.setAttribute("aria-pressed", voiceEnabled ? "true" : "false");
     voiceOffBtn.setAttribute("aria-pressed", voiceEnabled ? "false" : "true");
     if (!voiceEnabled) stopVoiceMessages();
-    else if (state === "ringing") scheduleVoiceMessages(9000);
+    else if (state === "ringing") scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
     if (!quiet) {
       voiceHint.textContent = voiceEnabled
         ? "読み上げはオンです" : "読み上げはオフです";
@@ -2375,7 +2519,7 @@
   voiceTestBtn.addEventListener("click", function () {
     ensureAudio();
     var hadNames = voiceNames.length > 0;
-    if (speakText(pickVoiceText("みなさん")) && !hadNames) {
+    if (speakText(pickVoiceText()) && !hadNames) {
       voiceHint.textContent += "（名前を入れると、その名前で呼びかけます）";
     }
   });
@@ -2412,7 +2556,11 @@
       startKeepAlive();
       scheduleAlarmAudio();
     }
-    if (!document.hidden) tryResumeAudio();
+    if (!document.hidden) {
+      tryResumeAudio();
+      // the wake lock is dropped when the page is hidden; take it back
+      if (state === "armed" || state === "ringing") requestWakeLock();
+    }
     tick();
   });
   window.addEventListener("pageshow", function () { tryResumeAudio(); tick(); });
@@ -2451,6 +2599,7 @@
 
   function setState(next, message) {
     state = next;
+    if (next === "idle") releaseWakeLock(); else requestWakeLock();
     document.body.classList.toggle("armed", next === "armed");
     document.body.classList.toggle("ringing", next === "ringing");
     if (next !== "idle") document.body.classList.remove("snooze-offer");
@@ -2523,15 +2672,16 @@
     }
     if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
     if (alreadyPlaying) {
-      // song is already sounding; first voice call a little later
-      scheduleVoiceMessages(18000 + Math.random() * 6000);
+      // song is already sounding; the opening line lands 5 seconds
+      // after it started (or right away if that moment has passed)
+      scheduleVoiceMessages(Math.max(800, VOICE_INTRO_DELAY_MS - elapsed));
       updateUnlock();
       return;
     }
     if (ensureAudio() && actx.state === "running") {
       startKeepAlive();
       playLoop();
-      scheduleVoiceMessages(18000 + Math.random() * 6000);
+      scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
     }
     // If audio is locked, unlockAudio() schedules the voice instead.
     updateUnlock();
@@ -2801,10 +2951,11 @@
         keepAliveAudio && keepAliveAudio.paused) {
       restartKeepAliveSoon();
     }
-    if (state === "ringing" && voiceEnabled && voiceNames.length &&
+    if (state === "ringing" && voiceEnabled &&
+        (!voiceIntroDone || voiceNames.length) &&
         !voiceTimer && actx && actx.state === "running" &&
         "speechSynthesis" in window && !window.speechSynthesis.speaking) {
-      scheduleVoiceMessages(9000);
+      scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
     }
     updateUnlock();
     updateNowPlaying();
