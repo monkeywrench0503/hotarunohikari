@@ -305,10 +305,7 @@
 
     <p class="style-label" id="styleLabel">曲調</p>
     <div class="styles" id="styles" role="radiogroup" aria-labelledby="styleLabel">
-      <button type="button" class="style-card" role="radio" aria-checked="true" data-style="strings" data-name="ストリングス">
-        ストリングス
-      </button>
-      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="orchestra" data-name="オーケストラ">
+      <button type="button" class="style-card" role="radio" aria-checked="true" data-style="orchestra" data-name="オーケストラ">
         オーケストラ
       </button>
       <button type="button" class="style-card" role="radio" aria-checked="false" data-style="piano" data-name="ピアノ">
@@ -380,7 +377,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新4）</span>
+    <span class="version">2026-12-12版（更新5）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -407,7 +404,7 @@
   var state = "idle";            // idle | armed | ringing
   var targetAt = null;           // ms timestamp of the alarm
   var previewing = false;
-  var styleId = "strings";       // strings | orchestra | piano | musicbox | simple
+  var styleId = "orchestra";     // orchestra | piano | musicbox | simple
   var scheduledFor = null;       // targetAt value whose audio is pre-scheduled
   var scheduledCtxAt = null;     // AudioContext time the pre-scheduled song starts
   var keepAliveAudio = null;
@@ -450,11 +447,10 @@
 
   // beat: seconds per quarter note / reverb: hall wet level per arrangement
   var STYLES = {
-    strings:   { beat: 0.72, reverb: 0.68 },
-    orchestra: { beat: 0.68, reverb: 0.74 },
-    piano:     { beat: 0.62, reverb: 0.35 },
-    musicbox:  { beat: 0.56, reverb: 0.45 },
-    simple:    { beat: 0.62, reverb: 0.15 }
+    orchestra: { beat: 0.68, reverb: 0.42 },
+    piano:     { beat: 0.62, reverb: 0.28 },
+    musicbox:  { beat: 0.56, reverb: 0.34 },
+    simple:    { beat: 0.62, reverb: 0.10 }
   };
   function songSeconds() { return SONG_BEATS * STYLES[styleId].beat; }
 
@@ -471,13 +467,32 @@
              dur: Math.min(4, next - b[0]) };
   });
 
-  var actx = null, master = null, songGain = null, bus = null, wet = null;
-  var liveNodes = [], loopTimer = null;
+  /* ---------- audio engine ----------
+     The song is rendered once per arrangement into an AudioBuffer
+     (OfflineAudioContext, hall reverb baked in at a modest level), and
+     playback is a single looping BufferSource. The previous design
+     scheduled thousands of oscillator/filter nodes per pass — seven
+     passes ahead for the alarm — and never disconnected them, so
+     repeated play/stop piled up graph nodes until iOS crackled and
+     dropped sound. One source node cannot pile up: stop disconnects
+     it, the next play starts clean, and a future-scheduled loop keeps
+     ringing while the app is backgrounded. Live synthesis remains only
+     as a fallback for browsers without OfflineAudioContext, and its
+     voices now disconnect themselves when they end. */
+  var actx = null, master = null, songGain = null;
+  var liveNodes = [], loopTimer = null;   // live fallback voices only
+  var currentSource = null;               // the one looping buffer source
+  var playToken = 0;                      // invalidates stale async starts
+  var schedulePendingToken = null;
+  var bufferCache = {}, bufferCacheOrder = [], renderPromises = {};
+  var liveEnv = null;
 
-  function makeImpulse(seconds) {
-    var rate = actx.sampleRate, len = Math.floor(rate * seconds);
-    var buf = actx.createBuffer(2, len, rate);
-    for (var ch = 0; ch < 2; ch++) {
+  function passSeconds(style) { return SONG_BEATS * STYLES[style].beat + 1.6; }
+
+  function makeImpulse(ctx, seconds) {
+    var rate = ctx.sampleRate, len = Math.floor(rate * seconds);
+    var buf = ctx.createBuffer(1, len, rate);
+    for (var ch = 0; ch < 1; ch++) {
       var data = buf.getChannelData(ch), smooth = 0;
       for (var i = 0; i < len; i++) {
         var t = i / len;
@@ -504,138 +519,203 @@
       master.connect(comp);
       songGain = actx.createGain();     // whole-song gain (auto-stop fade)
       songGain.connect(master);
-      bus = actx.createGain();          // dry path
-      bus.connect(songGain);
-      wet = actx.createGain();          // hall reverb send
-      wet.gain.value = STYLES[styleId].reverb;
-      var verb = actx.createConvolver();
-      verb.buffer = makeImpulse(3.2);
-      var verbOut = actx.createGain();
-      verbOut.gain.value = 0.8;
-      wet.connect(verb); verb.connect(verbOut); verbOut.connect(songGain);
     }
     if (actx.state === "suspended") actx.resume();
     return true;
   }
 
-  function freq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
-  function connectOut(g) { g.connect(bus); g.connect(wet); }
-  function register(osc, gainNode) { liveNodes.push({ osc: osc, gain: gainNode }); }
+  // A synthesis environment: voices feed env.bus (dry) and env.wet
+  // (hall reverb send); both sum through a gentle compressor. The
+  // offline render bakes in a short convolution hall; live playback
+  // uses a feedback-delay hall instead, so the live graph stays cheap
+  // enough to never crackle (a long stereo convolver was part of the
+  // original problem).
+  function makeEnv(ctx, destination, reverbLevel, useConvolver) {
+    var comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.knee.value = 18;
+    comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.25;
+    comp.connect(destination);
+    var out = ctx.createGain(); out.gain.value = 0.9; out.connect(comp);
+    var bus = ctx.createGain(); bus.connect(out);
+    var wet = ctx.createGain(); wet.gain.value = reverbLevel;
+    var verbOut = ctx.createGain(); verbOut.gain.value = 0.65;
+    verbOut.connect(out);
+    if (useConvolver) {
+      var verb = ctx.createConvolver();
+      verb.buffer = makeImpulse(ctx, 1.4);
+      wet.connect(verb); verb.connect(verbOut);
+    } else {
+      [[0.113, 0.34, 1800], [0.167, 0.30, 1500]].forEach(function (cfg) {
+        var delay = ctx.createDelay(0.5); delay.delayTime.value = cfg[0];
+        var feedback = ctx.createGain(); feedback.gain.value = cfg[1];
+        var damp = ctx.createBiquadFilter();
+        damp.type = "lowpass"; damp.frequency.value = cfg[2];
+        wet.connect(delay);
+        delay.connect(feedback); feedback.connect(damp); damp.connect(delay);
+        delay.connect(verbOut);
+      });
+    }
+    return { ctx: ctx, bus: bus, wet: wet, track: false };
+  }
 
-  function tone(midi, startAt, durBeats, peak, type, beatSec) {
+  function freq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+
+  // Each voice owns one gain node; when its last oscillator ends, the
+  // whole voice disconnects so the graph never accumulates dead nodes.
+  function newVoice(env) {
+    var g = env.ctx.createGain();
+    g.connect(env.bus); g.connect(env.wet);
+    return { gain: g, remaining: 0, extra: [] };
+  }
+  function addOsc(env, voice, osc, og) {
+    voice.remaining++;
+    if (env.track) liveNodes.push({ osc: osc, gain: voice.gain });
+    osc.onended = function () {
+      try { osc.disconnect(); } catch (e) {}
+      if (og) { try { og.disconnect(); } catch (e) {} }
+      voice.remaining--;
+      if (voice.remaining <= 0) {
+        try { voice.gain.disconnect(); } catch (e) {}
+        voice.extra.forEach(function (n) { try { n.disconnect(); } catch (e) {} });
+      }
+    };
+  }
+
+  // One delayed vibrato LFO shared by every layer of a melody note.
+  function makeVibrato(env, startAt, durSec, cents) {
+    var lfo = env.ctx.createOscillator();
+    lfo.type = "sine"; lfo.frequency.value = 5.3;
+    var lg = env.ctx.createGain();
+    lg.gain.setValueAtTime(0, startAt);
+    lg.gain.linearRampToValueAtTime(cents, startAt + 0.55);
+    lfo.connect(lg);
+    lfo.start(startAt); lfo.stop(startAt + durSec + 0.1);
+    if (env.track) liveNodes.push({ osc: lfo, gain: null });
+    lfo.onended = function () {
+      try { lfo.disconnect(); } catch (e) {}
+      try { lg.disconnect(); } catch (e) {}
+    };
+    return lg;
+  }
+
+  function tone(env, midi, startAt, durBeats, peak, type, beatSec) {
     var f0 = freq(midi);
     var dur = Math.max(durBeats * beatSec, 0.4);
-    var g = actx.createGain();
-    connectOut(g);
+    var voice = newVoice(env), g = voice.gain;
     g.gain.setValueAtTime(0, startAt);
     g.gain.linearRampToValueAtTime(peak, startAt + 0.025);
     g.gain.exponentialRampToValueAtTime(Math.max(peak * 0.22, 0.001), startAt + Math.min(dur, 1.6));
     g.gain.exponentialRampToValueAtTime(0.0008, startAt + dur + 1.1);
     [[1, type, 1], [2, "sine", 0.32], [3, "sine", 0.10]].forEach(function (h) {
-      var o = actx.createOscillator();
+      var o = env.ctx.createOscillator();
       o.type = h[1]; o.frequency.value = f0 * h[0];
-      var og = actx.createGain(); og.gain.value = h[2];
+      var og = env.ctx.createGain(); og.gain.value = h[2];
       o.connect(og); og.connect(g);
       o.start(startAt); o.stop(startAt + dur + 1.3);
-      register(o, g);
+      addOsc(env, voice, o, og);
     });
   }
 
-  // decaying struck/plucked voice: piano, harp, music box
-  function pluck(midi, startAt, peak, decay, harmonics) {
+  // decaying struck/plucked voice: piano, harp, music box, pizzicato
+  function pluck(env, midi, startAt, peak, decay, harmonics) {
     var f0 = freq(midi);
-    var g = actx.createGain();
-    connectOut(g);
+    var voice = newVoice(env), g = voice.gain;
     g.gain.setValueAtTime(0, startAt);
     g.gain.linearRampToValueAtTime(peak, startAt + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0008, startAt + decay);
-    var total = harmonics.reduce(function (s, h) { return s + h[1]; }, 0);
+    var total = harmonics.reduce(function (sum, h) { return sum + h[1]; }, 0);
     harmonics.forEach(function (h) {
-      var o = actx.createOscillator();
+      var o = env.ctx.createOscillator();
       o.type = h[2] || "sine"; o.frequency.value = f0 * h[0];
-      var og = actx.createGain(); og.gain.value = h[1] / total;
+      var og = env.ctx.createGain(); og.gain.value = h[1] / total;
       o.connect(og); og.connect(g);
       o.start(startAt); o.stop(startAt + decay + 0.1);
-      register(o, g);
+      addOsc(env, voice, o, og);
     });
   }
-  var PIANO_HARM = [[1, 1, "triangle"], [2, 0.45], [3, 0.18], [4, 0.07]];
-  var HARP_HARM  = [[1, 1], [2, 0.35], [3, 0.12]];
-  var BOX_HARM   = [[1, 1], [2, 0.22], [4, 0.06]];
+  var PIANO_HARM = [[1, 1, "triangle"], [2, 0.4]];
+  var HARP_HARM  = [[1, 1, "triangle"]];
+  var BOX_HARM   = [[1, 1], [2, 0.22]];
+  var PIZZ_HARM  = [[1, 1]];
 
   // sustained ensemble voice: detuned oscillators through a lowpass,
-  // slow swell in, legato release, optional delayed vibrato
-  function sustain(midi, startAt, durSec, peak, opts) {
-    var g = actx.createGain();
-    connectOut(g);
+  // slow swell in, legato release, optional vibrato
+  function sustain(env, midi, startAt, durSec, peak, opts) {
+    var voice = newVoice(env), g = voice.gain;
     var attack = opts.attack || 0.09, release = opts.release || 0.35;
     g.gain.setValueAtTime(0, startAt);
-    g.gain.linearRampToValueAtTime(peak, startAt + attack);
-    g.gain.linearRampToValueAtTime(peak * 0.85, startAt + Math.max(attack + 0.05, durSec));
-    g.gain.linearRampToValueAtTime(0.0001, startAt + durSec + release);
-    var filter = actx.createBiquadFilter();
-    filter.type = "lowpass"; filter.Q.value = 0.4;
-    filter.frequency.setValueAtTime((opts.cutoff || 1500) * 0.75, startAt);
-    filter.frequency.linearRampToValueAtTime(opts.cutoff || 1500, startAt + attack + 0.15);
-    filter.connect(g);
-    var detunes = opts.detunes || [0];
-    var lfo = null, lfoGain = null;
-    if (opts.vibrato) {
-      lfo = actx.createOscillator();
-      lfo.type = "sine"; lfo.frequency.value = 5.3;
-      lfoGain = actx.createGain();
-      lfoGain.gain.setValueAtTime(0, startAt);
-      lfoGain.gain.linearRampToValueAtTime(opts.vibrato, startAt + 0.55);
-      lfo.connect(lfoGain);
-      lfo.start(startAt); lfo.stop(startAt + durSec + release + 0.1);
-      register(lfo, g);
+    if (opts.swell) {
+      g.gain.linearRampToValueAtTime(peak * 0.55, startAt + attack);
+      g.gain.linearRampToValueAtTime(peak, startAt + durSec * 0.6);
+      g.gain.linearRampToValueAtTime(peak * 0.8, startAt + durSec);
+    } else {
+      g.gain.linearRampToValueAtTime(peak, startAt + attack);
+      g.gain.linearRampToValueAtTime(peak * 0.85, startAt + Math.max(attack + 0.05, durSec));
     }
+    g.gain.linearRampToValueAtTime(0.0001, startAt + durSec + release);
+    var filter = null;
+    if (opts.cutoff) {
+      filter = env.ctx.createBiquadFilter();
+      filter.type = "lowpass"; filter.Q.value = 0.4;
+      filter.frequency.setValueAtTime(opts.cutoff * 0.75, startAt);
+      filter.frequency.linearRampToValueAtTime(opts.cutoff, startAt + attack + 0.15);
+      filter.connect(g);
+      voice.extra.push(filter);
+    }
+    var vibGain = opts.vibratoGain ||
+      (opts.vibrato ? makeVibrato(env, startAt, durSec + release, opts.vibrato) : null);
+    var detunes = opts.detunes || [0];
     detunes.forEach(function (cents) {
-      var o = actx.createOscillator();
+      var o = env.ctx.createOscillator();
       o.type = opts.type || "sawtooth";
       o.frequency.value = freq(midi);
       o.detune.value = cents;
-      if (lfoGain) lfoGain.connect(o.detune);
-      var og = actx.createGain(); og.gain.value = 1 / detunes.length;
-      o.connect(og); og.connect(filter);
+      if (vibGain) vibGain.connect(o.detune);
+      var og = env.ctx.createGain(); og.gain.value = 1 / detunes.length;
+      o.connect(og); og.connect(filter || g);
       o.start(startAt); o.stop(startAt + durSec + release + 0.1);
-      register(o, g);
+      addOsc(env, voice, o, og);
     });
   }
 
-  function timpani(rootMidi, startAt) {
+  function timpani(env, rootMidi, startAt, peak) {
     var f0 = freq(rootMidi - 12);
-    var g = actx.createGain();
-    connectOut(g);
+    var voice = newVoice(env), g = voice.gain;
     g.gain.setValueAtTime(0, startAt);
-    g.gain.linearRampToValueAtTime(0.20, startAt + 0.008);
+    g.gain.linearRampToValueAtTime(peak, startAt + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0008, startAt + 1.5);
     [[1, 1], [1.5, 0.3]].forEach(function (h) {
-      var o = actx.createOscillator();
+      var o = env.ctx.createOscillator();
       o.type = "sine"; o.frequency.setValueAtTime(f0 * h[0], startAt);
       o.frequency.exponentialRampToValueAtTime(f0 * h[0] * 0.93, startAt + 0.9);
-      var og = actx.createGain(); og.gain.value = h[1];
+      var og = env.ctx.createGain(); og.gain.value = h[1];
       o.connect(og); og.connect(g);
       o.start(startAt); o.stop(startAt + 1.6);
-      register(o, g);
+      addOsc(env, voice, o, og);
     });
   }
 
-  function playSongOnce(offsetSec) {
-    var beatSec = STYLES[styleId].beat;
-    wet.gain.setTargetAtTime(STYLES[styleId].reverb, actx.currentTime, 0.05);
-    var t0 = actx.currentTime + 0.08 + (offsetSec || 0);
+  // diatonic third below each melody note (F major): the harmony line
+  var HARMONY_THIRD = { 60: 57, 62: 58, 65: 62, 67: 64, 69: 65, 72: 69, 74: 70 };
+
+  /* Orchestra arrangement, built in phrases rather than one flat texture:
+     A (beats 0-16)  strings + flute melody, harp arpeggios, pizzicato bass
+     B (17-33)       + clarinet harmony a third below, horns, busier bass
+     C (34-50)       tutti climax: brass, celesta sparkle, string shimmer
+     D (51-68)       thinning back, harp glissando into the final chord   */
+  function playSongInto(env, style, t0) {
+    var beatSec = STYLES[style].beat;
     function at(beat) { return t0 + beat * beatSec; }
 
-    if (styleId === "simple") {
-      var b = 0;
+    if (style === "simple") {
+      var sb = 0;
       MELODY.forEach(function (n) {
-        tone(n[0], at(b), n[1], 0.42, "triangle", beatSec);
-        b += n[1];
+        tone(env, n[0], at(sb), n[1], 0.42, "triangle", beatSec);
+        sb += n[1];
       });
       BASS.forEach(function (seg) {
-        tone(seg[1], at(seg[0]), 3.4, 0.13, "sine", beatSec);
-        tone(seg[1] + 7, at(seg[0]), 3.4, 0.045, "sine", beatSec);
+        tone(env, seg[1], at(seg[0]), 3.4, 0.13, "sine", beatSec);
+        tone(env, seg[1] + 7, at(seg[0]), 3.4, 0.045, "sine", beatSec);
       });
       return;
     }
@@ -644,31 +724,39 @@
     var beat = 0;
     MELODY.forEach(function (n) {
       var start = at(beat), dur = n[1] * beatSec;
-      if (styleId === "strings" || styleId === "orchestra") {
-        var dyn = beat < 17 ? 0.94 : beat < 34 ? 1.0 : beat < 51 ? 1.14 : 1.0;
-        var mdur = dur * 0.94;
-        // ensemble body, kept tight so the pitch stays focused
-        sustain(n[0], start, mdur, (styleId === "strings" ? 0.27 : 0.24) * dyn,
-          { detunes: [-4, 0, 4], cutoff: 2600, attack: 0.05, release: 0.22, vibrato: 8 });
-        // solo lead riding on top: this is what makes the tune read clearly
-        sustain(n[0], start, mdur, 0.15 * dyn,
-          { detunes: [0], cutoff: 3400, attack: 0.035, release: 0.2, vibrato: 10 });
-        sustain(n[0] + 12, start, mdur, 0.035 * dyn,
-          { type: "sine", detunes: [0], cutoff: 5000, attack: 0.04, release: 0.2, vibrato: 10 });
-        // warm octave below, kept low so it does not muddy the line
-        sustain(n[0] - 12, start, mdur, 0.065 * dyn,
-          { detunes: [-3, 3], cutoff: 800, attack: 0.08, release: 0.3, vibrato: 5 });
-        if (styleId === "orchestra") {
-          sustain(n[0] + 12, start, mdur, 0.07 * dyn,
-            { type: "sine", detunes: [0], cutoff: 4500, attack: 0.05, release: 0.22, vibrato: 9 });
-          sustain(n[0], start, mdur, 0.06 * dyn,
-            { type: "triangle", detunes: [0], cutoff: 2600, attack: 0.045, release: 0.22, vibrato: 7 });
+      if (style === "orchestra") {
+        var phrase = beat < 17 ? 0 : beat < 34 ? 1 : beat < 51 ? 2 : 3;
+        var dyn = [0.92, 1.0, 1.13, 0.97][phrase];
+        if (beat === 0) dyn *= 0.85;                 // soft pickup
+        if (beat >= 64) dyn = 1.05;                  // final note
+        var mdur = beat >= 64 ? dur : dur * 0.94;
+        var vib = makeVibrato(env, start, mdur + 0.35, 9);
+        // first violins: tight pair so the pitch stays focused
+        sustain(env, n[0], start, mdur, 0.19 * dyn,
+          { detunes: [-5, 5], cutoff: 2500, attack: 0.05, release: 0.22, vibratoGain: vib });
+        // solo violin core riding on top: the tune reads clearly
+        sustain(env, n[0], start, mdur, 0.125 * dyn,
+          { detunes: [0], cutoff: 3400, attack: 0.03, release: 0.2, vibratoGain: vib });
+        // flute doubling an octave up
+        sustain(env, n[0] + 12, start, mdur, (phrase === 2 ? 0.055 : 0.042) * dyn,
+          { type: "sine", detunes: [0], attack: 0.04, release: 0.22, vibratoGain: vib });
+        // cellos on the melody an octave below, kept low and warm
+        sustain(env, n[0] - 12, start, mdur, 0.052 * dyn,
+          { detunes: [0], cutoff: 760, attack: 0.08, release: 0.3, vibratoGain: vib });
+        // clarinet harmony a third below, from the second phrase on
+        if (phrase >= 1 && n[1] >= 1 && beat < 64 && HARMONY_THIRD[n[0]]) {
+          sustain(env, HARMONY_THIRD[n[0]], start, mdur, 0.042 * dyn,
+            { type: "triangle", detunes: [0], attack: 0.06, release: 0.25 });
         }
-      } else if (styleId === "piano") {
-        pluck(n[0], start, 0.36, Math.max(2.6, dur + 1.6), PIANO_HARM);
-      } else if (styleId === "musicbox") {
-        pluck(n[0], start, 0.32, 2.1, BOX_HARM);
-        pluck(n[0] + 12, start, 0.10, 1.5, BOX_HARM);
+        // celesta sparkle on the long notes of the climax phrase
+        if (phrase === 2 && n[1] >= 1.5) {
+          pluck(env, n[0] <= 69 ? n[0] + 24 : n[0] + 12, start, 0.011, 1.4, BOX_HARM);
+        }
+      } else if (style === "piano") {
+        pluck(env, n[0], start, 0.36, Math.max(2.6, dur + 1.6), PIANO_HARM);
+      } else if (style === "musicbox") {
+        pluck(env, n[0], start, 0.32, 2.1, BOX_HARM);
+        pluck(env, n[0] + 12, start, 0.10, 1.5, BOX_HARM);
       }
       beat += n[1];
     });
@@ -676,62 +764,149 @@
     /* accompaniment per chord segment */
     SEGMENTS.forEach(function (seg) {
       var start = at(seg.beat), dur = seg.dur * beatSec;
-      if (styleId === "strings" || styleId === "orchestra") {
-        sustain(seg.root, start, dur, styleId === "strings" ? 0.11 : 0.13,
-          { detunes: [-3, 3], cutoff: 430, attack: 0.13, release: 0.5 });
-        sustain(seg.root, start, dur, 0.055,
-          { type: "sine", detunes: [0], cutoff: 600, attack: 0.1, release: 0.5 });
+      if (style === "orchestra") {
+        var phrase = seg.beat < 17 ? 0 : seg.beat < 34 ? 1 : seg.beat < 51 ? 2 : 3;
+        // cellos and basses: root, with the fifth warming up later phrases
+        sustain(env, seg.root, start, dur, 0.105,
+          { detunes: [-4, 4], cutoff: 460, attack: 0.13, release: 0.5 });
+        sustain(env, seg.root, start, dur, 0.05,
+          { type: "sine", detunes: [0], attack: 0.1, release: 0.5 });
+        sustain(env, seg.root + 7, start, dur, phrase === 0 ? 0.018 : 0.028,
+          { detunes: [0], cutoff: 720, attack: 0.2, release: 0.5 });
+        // pizzicato bass gives the bar a gentle pulse
+        pluck(env, seg.root - 12, start, 0.125, 1.15, PIZZ_HARM);
+        if (seg.dur >= 3 && phrase >= 1) {
+          pluck(env, seg.root - 5, at(seg.beat + 2), 0.085, 1.0, PIZZ_HARM);
+        }
         if (seg.dur >= 2) {
-          seg.tones.forEach(function (m) {
-            sustain(m, start, dur, styleId === "strings" ? 0.026 : 0.021,
-              { detunes: [-5, 5], cutoff: 950, attack: 0.42, release: 0.55, vibrato: 5 });
-            sustain(m + 12, start, dur, 0.010,
-              { type: "sine", detunes: [0], cutoff: 4200, attack: 0.5, release: 0.6, vibrato: 6 });
+          // divisi string pad, swelling through the bar
+          var segVib = makeVibrato(env, start, dur + 0.6, 5);
+          seg.tones.forEach(function (m, i) {
+            sustain(env, m, start, dur, phrase === 2 ? 0.024 : 0.019,
+              { detunes: [i % 2 ? 4 : -4], cutoff: 980, attack: 0.45, release: 0.55,
+                swell: phrase >= 1, vibratoGain: segVib });
+            if (phrase === 2) {
+              sustain(env, m + 12, start, dur, 0.007,
+                { type: "sine", detunes: [0], attack: 0.6, release: 0.6 });
+            }
           });
-          if (styleId === "orchestra") {
-            seg.tones.forEach(function (m) {
-              sustain(m - 12, start, dur, 0.030,
-                { detunes: [-4, 4], cutoff: 620, attack: 0.26, release: 0.5 });
+          // horns take the inner chord tones from phrase B on
+          if (phrase === 1 || phrase === 2 || seg.beat === 64) {
+            [seg.tones[0], seg.tones[1]].forEach(function (m) {
+              sustain(env, m, start, dur, 0.026,
+                { type: "triangle", detunes: [0], attack: 0.55, release: 0.5, swell: true });
             });
           }
-          // harp glissando into the bar, like a department-store arrangement
-          seg.tones.concat([seg.root + 24]).forEach(function (m, i) {
-            pluck(m + 12, start + i * 0.5 * beatSec,
-              styleId === "strings" ? 0.030 : 0.036, 1.9, HARP_HARM);
-          });
+          // brass joins only for the climax phrase
+          if (phrase === 2) {
+            sustain(env, seg.tones[2], start, dur, 0.02,
+              { detunes: [0], cutoff: 1150, attack: 0.35, release: 0.5, swell: true });
+            sustain(env, seg.root + 12, start, dur, 0.016,
+              { detunes: [0], cutoff: 900, attack: 0.4, release: 0.5, swell: true });
+          }
+          if (seg.beat === 64) {
+            // harp glissando and celesta into the final chord
+            [65, 69, 72, 77, 81, 84, 89].forEach(function (m, i) {
+              pluck(env, m, start + i * 0.11, 0.03, 2.6, HARP_HARM);
+            });
+            pluck(env, 77, start, 0.018, 2.0, BOX_HARM);
+            pluck(env, 84, start, 0.01, 1.8, BOX_HARM);
+          } else {
+            // harp arpeggio in eighth notes, rising and falling
+            var arp = [seg.root + 12, seg.tones[0] + 12, seg.tones[1] + 12,
+                       seg.tones[2] + 12, seg.tones[1] + 12, seg.tones[0] + 12,
+                       seg.tones[2] + 12, seg.root + 24];
+            var harpGain = [0.02, 0.024, 0.028, 0.022][phrase];
+            for (var p = 0, i = 0; p < seg.dur; p += 0.5, i++) {
+              pluck(env, arp[i % arp.length], at(seg.beat + p), harpGain, 1.7, HARP_HARM);
+            }
+          }
+        } else {
+          pluck(env, seg.tones[2] + 12, start, 0.02, 1.6, HARP_HARM);
         }
-      } else if (styleId === "piano") {
-        pluck(seg.root, start, 0.16, 3.2, PIANO_HARM);
+      } else if (style === "piano") {
+        pluck(env, seg.root, start, 0.16, 3.2, PIANO_HARM);
         if (seg.dur >= 2) {
-          pluck(seg.root + 7, at(seg.beat + 2), 0.08, 2.6, PIANO_HARM);
+          pluck(env, seg.root + 7, at(seg.beat + 2), 0.08, 2.6, PIANO_HARM);
           var pattern = [0, 1, 2, 1];
-          for (var p = 0.5, i = 0; p < seg.dur; p += 0.5, i++) {
-            pluck(seg.tones[pattern[i % 4]] + 12, at(seg.beat + p), 0.052, 2.1, PIANO_HARM);
+          for (var p2 = 0.5, i2 = 0; p2 < seg.dur; p2 += 0.5, i2++) {
+            pluck(env, seg.tones[pattern[i2 % 4]] + 12, at(seg.beat + p2), 0.052, 2.1, PIANO_HARM);
           }
         }
-      } else if (styleId === "musicbox") {
-        pluck(seg.root + 12, start, 0.075, 2.6, BOX_HARM);
+      } else if (style === "musicbox") {
+        pluck(env, seg.root + 12, start, 0.075, 2.6, BOX_HARM);
         if (seg.dur >= 2) {
-          pluck(seg.tones[2] + 12, at(seg.beat + 2), 0.038, 2.0, BOX_HARM);
+          pluck(env, seg.tones[2] + 12, at(seg.beat + 2), 0.038, 2.0, BOX_HARM);
         }
       }
     });
 
-    if (styleId === "orchestra") {
-      [1, 17, 34, 51].forEach(function (phraseBeat) {
-        var seg = SEGMENTS.filter(function (s) { return s.beat === phraseBeat; })[0];
-        if (seg) timpani(seg.root, at(phraseBeat));
-      });
+    if (style === "orchestra") {
+      // timpani mark the phrase starts, the climax, and the final chord
+      [[1, 0.16], [17, 0.18], [34, 0.24], [42, 0.15], [51, 0.18], [64, 0.13]]
+        .forEach(function (hit) {
+          var seg = SEGMENTS.filter(function (x) { return x.beat === hit[0]; })[0];
+          if (seg) timpani(env, seg.root, at(hit[0]), hit[1]);
+        });
     }
   }
 
+  // Render (or fetch from cache) the buffer for one arrangement.
+  // At most two buffers are kept: each is ~4 MB of PCM.
+  function renderBuffer(style) {
+    if (bufferCache[style]) return Promise.resolve(bufferCache[style]);
+    if (renderPromises[style]) return renderPromises[style];
+    var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Offline) return Promise.reject(new Error("no OfflineAudioContext"));
+    var rate = 22050;
+    var ctx = new Offline(1, Math.ceil(passSeconds(style) * rate), rate);
+    var env = makeEnv(ctx, ctx.destination, STYLES[style].reverb, true);
+    playSongInto(env, style, 0.05);
+    var promise = ctx.startRendering().then(function (buf) {
+      delete renderPromises[style];
+      bufferCache[style] = buf;
+      bufferCacheOrder.push(style);
+      while (bufferCacheOrder.length > 2) {
+        delete bufferCache[bufferCacheOrder.shift()];
+      }
+      return buf;
+    }, function (err) {
+      delete renderPromises[style];
+      throw err;
+    });
+    renderPromises[style] = promise;
+    return promise;
+  }
+  function warmUp(style) { renderBuffer(style).catch(function () {}); }
+
+  function getLiveEnv() {
+    if (!liveEnv) {
+      liveEnv = makeEnv(actx, songGain, STYLES[styleId].reverb, false);
+      liveEnv.track = true;
+    }
+    liveEnv.wet.gain.setTargetAtTime(STYLES[styleId].reverb, actx.currentTime, 0.05);
+    return liveEnv;
+  }
+
+  function stopSource() {
+    if (!currentSource) return;
+    var src = currentSource;
+    currentSource = null;
+    src.onended = null;
+    try { src.stop(); } catch (e) {}
+    try { src.disconnect(); } catch (e) {}
+  }
+
   function stopAudio() {
+    playToken++;
+    schedulePendingToken = null;
     scheduledFor = null;
     scheduledCtxAt = null;
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
+    stopSource();
     var now = actx ? actx.currentTime : 0, seen = [];
     liveNodes.forEach(function (entry) {
-      if (seen.indexOf(entry.gain) === -1) {
+      if (entry.gain && seen.indexOf(entry.gain) === -1) {
         seen.push(entry.gain);
         try {
           entry.gain.gain.cancelScheduledValues(now);
@@ -765,15 +940,62 @@
     g.linearRampToValueAtTime(0.0001, endCtx);
   }
 
-  function playLoop() {
+  function startBuffer(buf, whenCtx, offsetSec, loop, onEnded) {
+    stopSource();
+    var src = actx.createBufferSource();
+    src.buffer = buf;
+    src.loop = !!loop;
+    src.connect(songGain);
+    src.onended = function () {
+      if (currentSource === src) currentSource = null;
+      try { src.disconnect(); } catch (e) {}
+      if (onEnded) onEnded();
+    };
+    currentSource = src;
+    src.start(whenCtx, offsetSec || 0);
+    return src;
+  }
+
+  function stopSourceAtRingEnd(src) {
+    if (ringEndsAt === null) return;
+    var endCtx = actx.currentTime + (ringEndsAt - Date.now()) / 1000 + 0.05;
+    if (endCtx > actx.currentTime) { try { src.stop(endCtx); } catch (e) {} }
+  }
+
+  function playLoopLive() {
+    playSongInto(getLiveEnv(), styleId, actx.currentTime + 0.08);
+    scheduleRingFade();
+    loopTimer = setTimeout(function () {
+      if (state === "ringing" && (ringEndsAt === null || Date.now() < ringEndsAt)) {
+        stopAudio(); resetSongGain(); playLoopLive();
+      }
+    }, passSeconds(styleId) * 1000);
+  }
+
+  function playLoop(noVibrate) {
     stopAudio();
     resetSongGain();
-    playSongOnce();
-    scheduleRingFade();
-    if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
-    loopTimer = setTimeout(function () {
-      if (state === "ringing" && (ringEndsAt === null || Date.now() < ringEndsAt)) playLoop();
-    }, (songSeconds() + 1.6) * 1000);
+    var token = playToken, style = styleId;
+    if (!noVibrate && navigator.vibrate) navigator.vibrate([220, 120, 220]);
+    if (bufferCache[style]) {
+      if (!actx || actx.state !== "running") return;
+      // join the song where it would have been had it started on time
+      var offset = 0;
+      if (targetAt !== null) {
+        var elapsed = (Date.now() - targetAt) / 1000;
+        if (elapsed > 0) offset = elapsed % passSeconds(style);
+      }
+      var src = startBuffer(bufferCache[style], actx.currentTime + 0.03, offset, true, null);
+      scheduleRingFade();
+      stopSourceAtRingEnd(src);
+      return;
+    }
+    // Buffer not rendered yet: ring live right away (never wait on
+    // synthesis), then swap to the single-source loop when it is ready.
+    playLoopLive();
+    renderBuffer(style).then(function () {
+      if (token === playToken && state === "ringing") playLoop(true);
+    }).catch(function () {});
   }
 
   /* ---------- background playback ----------
@@ -841,20 +1063,63 @@
     }
   }
 
-  function scheduleAlarmAudio() {
+  function scheduleBufferAlarm(buf, forTarget, style) {
+    var delay = (forTarget - Date.now()) / 1000;
+    var offset = delay < 0 ? (-delay) % passSeconds(style) : 0;
+    // one looping source, scheduled on the audio timeline: it starts
+    // on time and stops at the 5-minute mark even if JS is suspended
+    var src = startBuffer(buf, actx.currentTime + Math.max(0.03, delay),
+                          offset, true, null);
+    scheduledFor = forTarget;
+    scheduledCtxAt = actx.currentTime + delay;
+    scheduleRingFade();
+    stopSourceAtRingEnd(src);
+    var endsAt = ringEndsAt || (forTarget + RING_LIMIT_MS);
+    loopTimer = setTimeout(autoStop, Math.max(0, endsAt - Date.now()));
+  }
+
+  function scheduleAlarmAudio(force) {
     if (state !== "armed" || targetAt === null || previewing) return;
     if (!actx || actx.state !== "running") return;
     var delay = (targetAt - Date.now()) / 1000;
-    if (delay < 0 || delay > 24 * 3600) return;
+    if (delay < -RING_LIMIT_MS / 1000 || delay > 24 * 3600) return;
+    if (!force && scheduledFor === targetAt && scheduledCtxAt !== null &&
+        Math.abs((actx.currentTime + delay) - scheduledCtxAt) <= 2) return;
     stopAudio();
     resetSongGain();
-    var passSec = songSeconds() + 1.6;
-    var passes = Math.ceil((RING_LIMIT_MS / 1000) / passSec);
-    for (var i = 0; i < passes; i++) playSongOnce(delay + i * passSec);
+    var token = playToken, forTarget = targetAt, style = styleId;
+    if (bufferCache[style]) {
+      scheduleBufferAlarm(bufferCache[style], forTarget, style);
+      return;
+    }
+    // Buffer not rendered yet: pre-schedule live passes immediately so
+    // the alarm is guaranteed even if the screen locks right now, then
+    // swap to the single looping source as soon as rendering finishes.
+    scheduleAlarmLive();
+    schedulePendingToken = token;
+    renderBuffer(style).then(function () {
+      if (schedulePendingToken === token) schedulePendingToken = null;
+      if (token !== playToken || state !== "armed" ||
+          targetAt !== forTarget || previewing) return;
+      scheduleAlarmAudio(true);
+    }).catch(function () {
+      if (schedulePendingToken === token) schedulePendingToken = null;
+    });
+  }
+
+  // Live-synthesis passes pre-scheduled on the audio timeline, used
+  // until the rendered buffer is ready (and as the fallback for
+  // browsers without OfflineAudioContext). Voices self-disconnect.
+  function scheduleAlarmLive() {
+    var delay = Math.max(0, (targetAt - Date.now()) / 1000);
+    var env = getLiveEnv(), pass = passSeconds(styleId);
+    var passes = Math.ceil((RING_LIMIT_MS / 1000) / pass);
+    for (var i = 0; i < passes; i++) {
+      playSongInto(env, styleId, actx.currentTime + 0.08 + delay + i * pass);
+    }
     scheduledFor = targetAt;
     scheduledCtxAt = actx.currentTime + delay;
     scheduleRingFade();
-    // flip the UI to stopped at the 5-minute mark, if JS is awake then
     loopTimer = setTimeout(autoStop, delay * 1000 + RING_LIMIT_MS);
   }
 
@@ -1022,16 +1287,25 @@
   }
   function endPreview() {
     stopPreview();
-    // previewing cancelled the pre-scheduled alarm pass; put it back
-    if (state === "armed") scheduleAlarmAudio();
+    // previewing cancelled the pre-scheduled alarm source; put it back
+    if (state === "armed") scheduleAlarmAudio(true);
   }
-  previewBtn.addEventListener("click", function () {
-    if (previewing) { endPreview(); return; }
+  function startPreview() {
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
     previewing = true;
     previewLabel.textContent = "試聴を止める";
-    stopAudio(); resetSongGain(); playSongOnce();
-    loopTimer = setTimeout(endPreview, (songSeconds() + 1.2) * 1000);
+    stopAudio(); resetSongGain();
+    if (bufferCache[styleId]) {
+      startBuffer(bufferCache[styleId], actx.currentTime + 0.03, 0, false, endPreview);
+    } else {
+      playSongInto(getLiveEnv(), styleId, actx.currentTime + 0.08);
+      loopTimer = setTimeout(endPreview, passSeconds(styleId) * 1000);
+      warmUp(styleId);
+    }
+  }
+  previewBtn.addEventListener("click", function () {
+    if (previewing) { endPreview(); return; }
+    startPreview();
   });
 
   /* ---------- chips & volume ---------- */
@@ -1090,7 +1364,8 @@
 
   /* ---------- style selection ---------- */
   function applyStyle(id) {
-    if (!STYLES[id]) return;
+    if (id === "strings") id = "orchestra";   // merged into orchestra
+    if (!STYLES[id]) id = "orchestra";
     styleId = id;
     Array.prototype.forEach.call(stylesEl.querySelectorAll(".style-card"), function (c) {
       c.setAttribute("aria-checked", c.getAttribute("data-style") === id ? "true" : "false");
@@ -1101,13 +1376,13 @@
     if (!card || card.getAttribute("data-style") === styleId) return;
     applyStyle(card.getAttribute("data-style"));
     saveSettings();
+    warmUp(styleId);   // render now so arming later is instant
     if (previewing) {
-      stopAudio(); resetSongGain(); playSongOnce();
-      loopTimer = setTimeout(endPreview, (songSeconds() + 1.2) * 1000);
+      startPreview();
     } else if (state === "ringing") {
       playLoop();
     } else if (state === "armed") {
-      scheduleAlarmAudio();
+      scheduleAlarmAudio(true);
     } else {
       statusText.textContent = "曲調は「" + card.getAttribute("data-name") + "」です";
     }
@@ -1197,6 +1472,9 @@
   }
   restoreSettings();
   tick();
+  // Render the chosen arrangement ahead of time (needs no tap), so
+  // arming or previewing never waits on synthesis.
+  setTimeout(function () { warmUp(styleId); }, 500);
   setInterval(tick, 200);
 
   /* ---------- fireflies ---------- */
