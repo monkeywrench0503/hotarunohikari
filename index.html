@@ -547,7 +547,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新17）</span>
+    <span class="version">2026-12-12版（更新18）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -711,6 +711,8 @@
   var lastPlayLoopAt = 0;                 // wall time playLoop last started
   var playToken = 0;                      // invalidates stale async starts
   var schedulePendingToken = null;
+  var schedulePendingFor = null, schedulePendingKey = null;
+  var unlockGraceUntil = 0;   // brief grace after an arm tap before showing unlock
   var bufferCache = {}, bufferCacheOrder = [], renderPromises = {};
   var liveEnv = null;
 
@@ -1758,33 +1760,57 @@
   // or without the choir. At most two buffers are kept: each is
   // ~4 MB of PCM.
   function bufferKey(style, choir) { return choir ? style + "+choir" : style; }
+  function hasOffline() {
+    return !!(window.OfflineAudioContext || window.webkitOfflineAudioContext);
+  }
+  // Renders are serialized: rendering two arrangements at once (for
+  // example a warm-up racing the arm-time render) doubles the peak
+  // memory of an already node-heavy synthesis graph, which on the
+  // owner's iPhone got the whole page killed and reloaded (white
+  // flash, then the unlock button) right when the alarm was set or
+  // extended. One render at a time, latest warm-up wins.
+  var renderChain = Promise.resolve(), renderInFlight = 0, pendingWarm = null;
   function renderBuffer(style, choir) {
     var key = bufferKey(style, choir);
     if (bufferCache[key]) return Promise.resolve(bufferCache[key]);
     if (renderPromises[key]) return renderPromises[key];
-    var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    if (!Offline) return Promise.reject(new Error("no OfflineAudioContext"));
-    var rate = 22050;
-    var ctx = new Offline(1, Math.ceil(passSeconds(style) * rate), rate);
-    var env = makeEnv(ctx, ctx.destination, STYLES[style].reverb, true);
-    playSongInto(env, style, 0.05, choir);
-    var promise = ctx.startRendering().then(function (buf) {
-      delete renderPromises[key];
-      normalizeBuffer(buf, style, choir);
-      bufferCache[key] = buf;
-      bufferCacheOrder.push(key);
-      while (bufferCacheOrder.length > 2) {
-        delete bufferCache[bufferCacheOrder.shift()];
-      }
-      return buf;
-    }, function (err) {
-      delete renderPromises[key];
-      throw err;
+    if (!hasOffline()) return Promise.reject(new Error("no OfflineAudioContext"));
+    renderInFlight++;
+    var promise = renderChain.then(function () {
+      if (bufferCache[key]) return bufferCache[key];
+      var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      var rate = 22050;
+      var ctx = new Offline(1, Math.ceil(passSeconds(style) * rate), rate);
+      var env = makeEnv(ctx, ctx.destination, STYLES[style].reverb, true);
+      playSongInto(env, style, 0.05, choir);
+      return ctx.startRendering().then(function (buf) {
+        normalizeBuffer(buf, style, choir);
+        bufferCache[key] = buf;
+        if (bufferCacheOrder.indexOf(key) === -1) bufferCacheOrder.push(key);
+        while (bufferCacheOrder.length > 2) {
+          delete bufferCache[bufferCacheOrder.shift()];
+        }
+        return buf;
+      });
     });
+    renderChain = promise.catch(function () {});
     renderPromises[key] = promise;
+    function settled() {
+      renderInFlight--;
+      if (renderPromises[key] === promise) delete renderPromises[key];
+    }
+    promise.then(settled, settled);
     return promise;
   }
-  function warmUp(style) { renderBuffer(style, choirOn).catch(function () {}); }
+  function warmUp(style) {
+    if (bufferCache[bufferKey(style, choirOn)]) return;
+    if (renderInFlight > 0) { pendingWarm = style; return; }
+    renderBuffer(style, choirOn).catch(function () {}).then(function () {
+      var next = pendingWarm;
+      pendingWarm = null;
+      if (next && next !== style) warmUp(next);
+    });
+  }
 
   function getLiveEnv() {
     var style = effectiveStyle();
@@ -1812,6 +1838,8 @@
   function stopAudio() {
     playToken++;
     schedulePendingToken = null;
+    schedulePendingFor = null;
+    schedulePendingKey = null;
     scheduledFor = null;
     scheduledCtxAt = null;
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
@@ -1885,6 +1913,19 @@
     }, passSeconds(style) * 1000);
   }
 
+  function startLoopBuffer(buf, style) {
+    if (!actx || actx.state !== "running") return;
+    // join the song where it would have been had it started on time
+    var offset = 0;
+    if (targetAt !== null) {
+      var elapsed = (Date.now() - targetAt) / 1000;
+      if (elapsed > 0) offset = elapsed % passSeconds(style);
+    }
+    var src = startBuffer(buf, actx.currentTime + 0.03, offset, true, null);
+    scheduleRingFade();
+    stopSourceAtRingEnd(src);
+  }
+
   function playLoop(noVibrate) {
     lastPlayLoopAt = Date.now();
     stopAudio();
@@ -1892,25 +1933,19 @@
     var token = playToken, style = effectiveStyle(), choir = choirOn;
     if (!noVibrate && navigator.vibrate) navigator.vibrate([220, 120, 220]);
     var cached = bufferCache[bufferKey(style, choir)];
-    if (cached) {
-      if (!actx || actx.state !== "running") return;
-      // join the song where it would have been had it started on time
-      var offset = 0;
-      if (targetAt !== null) {
-        var elapsed = (Date.now() - targetAt) / 1000;
-        if (elapsed > 0) offset = elapsed % passSeconds(style);
-      }
-      var src = startBuffer(cached, actx.currentTime + 0.03, offset, true, null);
-      scheduleRingFade();
-      stopSourceAtRingEnd(src);
-      return;
-    }
-    // Buffer not rendered yet: ring live right away (never wait on
-    // synthesis), then swap to the single-source loop when it is ready.
-    playLoopLive();
-    renderBuffer(style, choir).then(function () {
-      if (token === playToken && state === "ringing") playLoop(true);
-    }).catch(function () {});
+    if (cached) { startLoopBuffer(cached, style); return; }
+    if (!hasOffline()) { playLoopLive(); return; }
+    // Buffer not rendered yet: wait for the (serialized) render and
+    // then join the song at the right offset. The old design rang
+    // live synthesis -- thousands of oscillator nodes -- at the same
+    // time as the offline render, and that memory spike is what got
+    // the page killed/reloaded on the owner's iPhone.
+    renderBuffer(style, choir).then(function (buf) {
+      if (token === playToken && state === "ringing") startLoopBuffer(buf, style);
+    }).catch(function () {
+      if (token === playToken && state === "ringing" &&
+          actx && actx.state === "running") playLoopLive();
+    });
   }
 
   /* ---------- background playback ----------
@@ -2065,45 +2100,52 @@
     if (!actx || actx.state !== "running") return;
     var delay = (targetAt - Date.now()) / 1000;
     if (delay < -RING_LIMIT_MS / 1000 || delay > 24 * 3600) return;
+    var style = effectiveStyle(), choir = choirOn, key = bufferKey(style, choir);
     if (!force && scheduledFor === targetAt && scheduledCtxAt !== null &&
         Math.abs((actx.currentTime + delay) - scheduledCtxAt) <= 1) return;
+    // A render for this exact alarm is already on its way; the tick
+    // calls us every 200 ms while scheduledFor is still null, and
+    // re-entering here would stopAudio() the pending render's token
+    // away so it could never schedule.
+    if (!force && schedulePendingFor === targetAt &&
+        schedulePendingKey === key) return;
     stopAudio();
     resetSongGain();
-    var token = playToken, forTarget = targetAt, style = effectiveStyle(), choir = choirOn;
-    var cached = bufferCache[bufferKey(style, choir)];
+    var token = playToken, forTarget = targetAt;
+    var cached = bufferCache[key];
     if (cached) {
       scheduleBufferAlarm(cached, forTarget, style);
       return;
     }
-    // Buffer not rendered yet: pre-schedule live passes immediately so
-    // the alarm is guaranteed even if the screen locks right now, then
-    // swap to the single looping source as soon as rendering finishes.
-    scheduleAlarmLive();
+    if (!hasOffline()) return;   // ring() falls back to live synthesis
+    // Buffer not rendered yet: render it (serialized), then schedule
+    // the single looping source. The old design pre-scheduled up to
+    // nine live-synthesis passes -- tens of thousands of oscillator
+    // nodes -- while the render was also running; on the owner's
+    // iPhone that spike killed the page (white flash, reload, unlock
+    // button) at set/extension time. If the screen locks during the
+    // few seconds of rendering, the tick/visibility handlers retry
+    // scheduling when the page is next awake, and ring() starts the
+    // song then.
     schedulePendingToken = token;
+    schedulePendingFor = forTarget;
+    schedulePendingKey = key;
     renderBuffer(style, choir).then(function () {
-      if (schedulePendingToken === token) schedulePendingToken = null;
+      if (schedulePendingToken === token) {
+        schedulePendingToken = null;
+        schedulePendingFor = null;
+        schedulePendingKey = null;
+      }
       if (token !== playToken || state !== "armed" ||
           targetAt !== forTarget || previewing) return;
       scheduleAlarmAudio(true);
     }).catch(function () {
-      if (schedulePendingToken === token) schedulePendingToken = null;
+      if (schedulePendingToken === token) {
+        schedulePendingToken = null;
+        schedulePendingFor = null;
+        schedulePendingKey = null;
+      }
     });
-  }
-
-  // Live-synthesis passes pre-scheduled on the audio timeline, used
-  // until the rendered buffer is ready (and as the fallback for
-  // browsers without OfflineAudioContext). Voices self-disconnect.
-  function scheduleAlarmLive() {
-    var delay = Math.max(0, (targetAt - Date.now()) / 1000);
-    var env = getLiveEnv(), style = effectiveStyle(), pass = passSeconds(style);
-    var passes = Math.ceil((RING_LIMIT_MS / 1000) / pass);
-    for (var i = 0; i < passes; i++) {
-      playSongInto(env, style, actx.currentTime + 0.08 + delay + i * pass, choirOn);
-    }
-    scheduledFor = targetAt;
-    scheduledCtxAt = actx.currentTime + delay;
-    scheduleRingFade();
-    loopTimer = setTimeout(autoStop, delay * 1000 + RING_LIMIT_MS);
   }
 
   var unlockNotRunningSince = null;
@@ -2116,8 +2158,13 @@
     // to recover by itself before asking for a tap; the button used
     // to appear the instant the alarm was set and then never leave.
     // While ringing, ask immediately.
-    var locked = notRunning && (state === "ringing" ||
-      Date.now() - unlockNotRunningSince > 2500);
+    // After a reload audio has never run in this session and only a
+    // tap can start it, so ask immediately (the old 2.5 s delay made
+    // the button feel unpressable while the page settled). The brief
+    // grace after an arm tap avoids a flash while the context starts.
+    var locked = notRunning && Date.now() > unlockGraceUntil &&
+      (state === "ringing" || !audioWasRunning ||
+       Date.now() - unlockNotRunningSince > 2500);
     unlockBtn.classList.toggle("show", locked);
     unlockBtn.textContent = state === "ringing"
       ? "タップして蛍の光を流す" : "タップして音を有効にする";
@@ -2173,6 +2220,7 @@
   }
 
   function unlockAudio() {
+    primeSpeech();   // this tap is also the voice's user gesture
     if (!ensureAudio()) return;
     startKeepAlive();
     function after() {
@@ -2253,6 +2301,7 @@
     "今日の締めは、蛍の光で決まりです。"
   ];
   var speechUtterances = [], speechResumeTimer = null, speechRestoreTimer = null;
+  var speechWatchdogTimer = null;
   var speechPrimed = false;
   var primerActiveUntil = 0;  // don't cancel the primer while it speaks
   var lastSpeechGender = null, speechGenderStreak = 0;
@@ -2288,9 +2337,12 @@
       var s = ((voice.name || "") + " " + (voice.voiceURI || "")).toLowerCase();
       var score = 0;
       if (voice.default) score += 2;
-      if (/enhanced|premium|neural|natural/.test(s)) score += 3;
-      if (s.indexOf("compact") !== -1) score -= 3;
-      if (voice.localService) score += 1;
+      // Enhanced/premium voices that are listed but not downloaded
+      // can stall silently on iOS; a plain on-device voice that
+      // definitely speaks beats a nicer one that might not.
+      if (/enhanced|premium|neural|natural/.test(s)) score -= 2;
+      if (voice.localService) score += 2;
+      if (/kyoko|otoya/.test(s)) score += 1;
       if (score > bestScore) { bestScore = score; best = voice; }
     });
     return best;
@@ -2354,6 +2406,7 @@
   function clearSpeechTimers() {
     if (speechResumeTimer) { clearInterval(speechResumeTimer); speechResumeTimer = null; }
     if (speechRestoreTimer) { clearTimeout(speechRestoreTimer); speechRestoreTimer = null; }
+    if (speechWatchdogTimer) { clearTimeout(speechWatchdogTimer); speechWatchdogTimer = null; }
   }
   function cancelSpeech() {
     voiceToken++;
@@ -2362,7 +2415,12 @@
     // Arming right after priming calls this via stopVoiceMessages();
     // cancelling here would kill the primer before it registers the
     // user gesture, so let a just-started primer finish.
-    if ("speechSynthesis" in window && Date.now() >= primerActiveUntil) {
+    // Only cancel when something is actually speaking/queued, and
+    // never the just-started primer: cancel() on iOS can wedge the
+    // speech queue so later utterances are silently dropped, which
+    // is how the voice messages went mute while the song played.
+    if ("speechSynthesis" in window && Date.now() >= primerActiveUntil &&
+        (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
     setDuck(1);
@@ -2378,60 +2436,96 @@
       voiceHint.textContent = "この端末では読み上げが使えませんでした";
       return false;
     }
+    var synth = window.speechSynthesis;
     var wasBusy = false;
-    try {
-      wasBusy = window.speechSynthesis.speaking ||
-        window.speechSynthesis.pending;
-    } catch (e) {}
-    cancelSpeech();
+    try { wasBusy = synth.speaking || synth.pending; } catch (e) {}
+    var primerBusy = Date.now() < primerActiveUntil;
+    clearSpeechTimers();
+    voiceToken++;
     var token = voiceToken;
-    var utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "ja-JP";
-    utter.rate = 1.05;   // about 1.1x the original 0.95 (1.2x was too fast)
-    utter.volume = 1;
+    speechUtterances = [];
     var picked = pickSpeechVoice();
-    if (picked && picked.voice) utter.voice = picked.voice;
-    utter.pitch = picked && picked.gender === "male" ? 1.0 : 1.08;
-    function done() {
-      if (token !== voiceToken) return;
-      clearSpeechTimers();
-      speechUtterances = [];
-      setDuck(1);
-    }
-    utter.onend = done;
-    utter.onerror = done;
-    speechUtterances.push(utter);   // keep a reference (GC bug workaround)
-    // The voice is layered over the song at full level: we no longer
-    // dip the song ourselves. iOS still ducks other audio on its own
-    // while speech plays, which a web page cannot switch off, so on
-    // iOS the song is lifted a little to partly offset that.
     if (state === "ringing" || previewing) setDuck(IS_IOS ? 1.25 : 1);
     voiceHint.textContent = "「" + text + "」" +
       (picked && picked.bothAvailable
         ? "（" + (picked.gender === "male" ? "男性" : "女性") + "の声）"
         : picked && picked.gender === "female"
           ? "（この端末では女性の声のみ）" : "");
-    function doSpeak() {
-      if (token !== voiceToken) return;
-      try { window.speechSynthesis.resume(); } catch (e) {}
-      window.speechSynthesis.speak(utter);
-      // Some browsers pause long utterances or never fire onend:
-      // nudge resume periodically and restore the song volume anyway.
-      speechResumeTimer = setInterval(function () {
-        try {
-          if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-        } catch (e) {}
-      }, 4000);
-      speechRestoreTimer = setTimeout(done,
-        Math.min(25000, 3000 + text.length * 180));
+    var attempts = 0, finished = false, retryScheduled = false;
+    function done() {
+      if (token !== voiceToken || finished) return;
+      finished = true;
+      clearSpeechTimers();
+      speechUtterances = [];
+      setDuck(1);
     }
-    // iOS silently drops an utterance that is spoken in the same
-    // tick as a cancel() that actually cancelled something (for
-    // example the silent primer utterance still sitting in the
-    // queue). That left the voice messages mute for the whole ring
-    // even though they were on. Give the cancel a beat to land.
-    if (wasBusy) setTimeout(doSpeak, 180);
-    else doSpeak();
+    // iOS sometimes drops an utterance outright (after a cancel, or
+    // when it was queued behind a stuck primer) with no error and no
+    // sound. Watch for that and speak again, up to three attempts.
+    function scheduleRetry() {
+      if (retryScheduled || finished || token !== voiceToken) return;
+      if (attempts >= 3) { done(); return; }
+      retryScheduled = true;
+      clearSpeechTimers();
+      try {
+        if (synth.speaking || synth.pending) synth.cancel();
+      } catch (e) {}
+      setTimeout(function () {
+        retryScheduled = false;
+        if (token === voiceToken && !finished) doSpeak();
+      }, 350);
+    }
+    function armWatchdog() {
+      if (speechWatchdogTimer) clearTimeout(speechWatchdogTimer);
+      speechWatchdogTimer = setTimeout(function () {
+        speechWatchdogTimer = null;
+        if (token !== voiceToken || finished) return;
+        var speaking = false;
+        try { speaking = synth.speaking; } catch (e) {}
+        if (speaking) {
+          // It is really talking; restore the song level afterwards
+          // even if onend never fires.
+          speechRestoreTimer = setTimeout(done,
+            Math.min(25000, 3000 + text.length * 180));
+        } else {
+          scheduleRetry();   // dropped or wedged in the queue
+        }
+      }, 1800);
+      if (!speechResumeTimer) {
+        speechResumeTimer = setInterval(function () {
+          try { if (synth.paused) synth.resume(); } catch (e) {}
+        }, 4000);
+      }
+    }
+    function doSpeak() {
+      if (token !== voiceToken || finished) return;
+      attempts++;
+      // A fresh utterance per attempt: re-speaking a cancelled one
+      // is another way iOS silently drops it.
+      var utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "ja-JP";
+      utter.rate = 1.05;   // about 1.1x the original 0.95 (1.2x was too fast)
+      utter.volume = 1;
+      if (picked && picked.voice) utter.voice = picked.voice;
+      utter.pitch = picked && picked.gender === "male" ? 1.0 : 1.08;
+      utter.onend = done;
+      utter.onerror = function () { scheduleRetry(); };
+      speechUtterances = [utter];   // keep a reference (GC bug workaround)
+      try { synth.resume(); } catch (e) {}
+      try { synth.speak(utter); } catch (e) { scheduleRetry(); return; }
+      armWatchdog();
+    }
+    if (wasBusy && !primerBusy) {
+      // Something (a previous line) is still in the queue: cancel it
+      // and give the cancel a beat to land before speaking, or iOS
+      // drops the new utterance.
+      try { synth.cancel(); } catch (e) {}
+      setTimeout(doSpeak, 350);
+    } else {
+      // Idle, or only the short primer ahead of us: speak straight
+      // away. Cancelling an idle queue is what wedged it before.
+      doSpeak();
+    }
     return true;
   }
 
@@ -2442,28 +2536,24 @@
   // lets the context start -- or the watchdog resume it -- once the
   // primer has finished, instead of the primer interrupting a
   // context that had just started. If the primer utterance ever
-  // gets stuck in the queue it would block every later call, so it
-  // is cancelled if it has not finished within a couple of seconds.
+  // gets stuck in the queue, speakText's watchdog clears and retries.
   function primeSpeech() {
     if (speechPrimed || !voiceEnabled) return;
     if (!("speechSynthesis" in window)) return;
     speechPrimed = true;
-    primerActiveUntil = Date.now() + 1500;
+    primerActiveUntil = Date.now() + 3000;
     try {
       var utter = new SpeechSynthesisUtterance("あ");
       utter.lang = "ja-JP";
       utter.volume = 0;
-      utter.rate = 2;
-      var settled = false;
-      utter.onend = utter.onerror = function () { settled = true; };
+      utter.rate = 1.4;
+      utter.onend = utter.onerror = function () { primerActiveUntil = 0; };
       speechUtterances.push(utter);
       window.speechSynthesis.speak(utter);
-      setTimeout(function () {
-        if (!settled) {
-          try { window.speechSynthesis.cancel(); } catch (e) {}
-        }
-      }, 2500);
-    } catch (e) {}
+      // Never cancel the primer, even if it seems stuck: cancelling
+      // is what wedges the iOS speech queue. If it does get stuck,
+      // speakText's watchdog clears the queue and retries.
+    } catch (e) { primerActiveUntil = 0; }
   }
   if ("speechSynthesis" in window && window.speechSynthesis.addEventListener) {
     try {
@@ -2563,10 +2653,11 @@
       saveSettings();
     }
   }
-  voiceOnBtn.addEventListener("click", function () { setVoiceEnabled(true); });
+  voiceOnBtn.addEventListener("click", function () { setVoiceEnabled(true); primeSpeech(); });
   voiceOffBtn.addEventListener("click", function () { setVoiceEnabled(false); });
 
   voiceTestBtn.addEventListener("click", function () {
+    speechPrimed = true;   // speaking in this tap is the gesture
     ensureAudio();
     speakText(pickVoiceText());
   });
@@ -2646,6 +2737,7 @@
 
   function setState(next, message) {
     state = next;
+    lastTickTexts = {};
     if (next === "idle") releaseWakeLock(); else requestWakeLock();
     document.body.classList.toggle("armed", next === "armed");
     document.body.classList.toggle("ringing", next === "ringing");
@@ -2753,6 +2845,7 @@
     ringEndsAt = null;
     if (ringStopTimer) { clearTimeout(ringStopTimer); ringStopTimer = null; }
     stopKeepAlive();
+    speechPrimed = false;   // next set/extension tap primes the voice again
     document.body.classList.toggle("snooze-offer", !!opts.offerSnooze);
     setState("idle", message);
   }
@@ -2765,6 +2858,7 @@
   armBtn.addEventListener("click", function () {
     if (!alarmTime.value) { statusText.textContent = "時刻を選んでください"; alarmTime.focus(); return; }
     extendCount = 0;   // a fresh setting starts the extension count over
+    unlockGraceUntil = Date.now() + 1500;
     var t = nextOccurrence(alarmTime.value);
     var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
     primeSpeech();   // before arming: see primeSpeech()
@@ -2773,6 +2867,7 @@
 
   testChip.addEventListener("click", function () {
     extendCount = 0;
+    unlockGraceUntil = Date.now() + 1500;
     var t = new Date(Date.now() + 60 * 1000);
     alarmTime.value = pad(t.getHours()) + ":" + pad(t.getMinutes());
     syncChips();
@@ -2797,7 +2892,10 @@
         : extendPhrase(extendCount) + "（" + extendCount + "回目の延長）" +
           label + "後の" + when + "にまた流れます";
       stopAudio();
-      primeSpeech();
+      cancelSpeech();
+      speechPrimed = false;
+      primeSpeech();   // fresh voice gesture for the next ring
+      unlockGraceUntil = Date.now() + 1500;
       arm(t, label + "延長", { message: message });
     });
   });
@@ -2812,7 +2910,7 @@
   // except taps that mean stop / cancel / update
   document.addEventListener("pointerdown", function (e) {
     if (state !== "armed" && state !== "ringing") return;
-    if (actx && actx.state === "running") return;
+    if (actx && actx.state === "running") { primeSpeech(); return; }
     var t = e.target;
     if (t.closest && t.closest("#stopBtn, #cancelBtn, #updateBtn, .snooze-btn, #snoozeDismiss")) return;
     unlockAudio();
@@ -2845,13 +2943,25 @@
     updateNowPlaying();
     updateMediaGenre();
     stopAudio(); resetSongGain();
+    var token = playToken;
     var cached = bufferCache[bufferKey(style, choir)];
     if (cached) {
       startBuffer(cached, actx.currentTime + 0.03, 0, false, endPreview);
-    } else {
+    } else if (!hasOffline()) {
       playSongInto(getLiveEnv(), style, actx.currentTime + 0.08, choir);
       loopTimer = setTimeout(endPreview, passSeconds(style) * 1000);
-      warmUp(style);
+    } else {
+      // Wait for the serialized render rather than synthesizing live
+      // alongside it (the memory spike that reloaded the page).
+      previewLabel.textContent = "準備中…（タップで中止）";
+      renderBuffer(style, choir).then(function (buf) {
+        if (token !== playToken || !previewing) return;
+        previewLabel.textContent = "試聴を止める";
+        if (actx && actx.state !== "running") resumeAudio();
+        startBuffer(buf, actx.currentTime + 0.03, 0, false, endPreview);
+      }).catch(function () {
+        if (token === playToken && previewing) endPreview();
+      });
     }
   }
   previewBtn.addEventListener("click", function () {
@@ -2963,18 +3073,25 @@
     return sec + "秒";
   }
 
+  var lastTickTexts = {};
+  function setTickText(key, el, text, html) {
+    if (lastTickTexts[key] === text) return;
+    lastTickTexts[key] = text;
+    if (html) el.innerHTML = text; else el.textContent = text;
+  }
   function tick() {
     var now = new Date();
-    nowHm.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes());
-    nowSec.textContent = pad(now.getSeconds());
-    nowDate.textContent = now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() +
-      "日（" + WEEK[now.getDay()] + "）";
+    setTickText("hm", nowHm, pad(now.getHours()) + ":" + pad(now.getMinutes()));
+    setTickText("sec", nowSec, pad(now.getSeconds()));
+    setTickText("date", nowDate, now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() +
+      "日（" + WEEK[now.getDay()] + "）");
 
     if (state === "ringing" && ringEndsAt !== null) {
       if (now.getTime() >= ringEndsAt) { autoStop(); return; }
-      targetText.textContent = STYLE_NAMES[effectiveStyle()] +
-        "で蛍の光が流れています（止めなくても5分で止まります）";
-      leftText.innerHTML = "<small>自動停止まで</small>" + fmtLeft(ringEndsAt - now.getTime());
+      setTickText("target", targetText, STYLE_NAMES[effectiveStyle()] +
+        "で蛍の光が流れています（止めなくても5分で止まります）");
+      setTickText("left", leftText,
+        "<small>自動停止まで</small>" + fmtLeft(ringEndsAt - now.getTime()), true);
     }
     if (state === "armed" && targetAt !== null) {
       var left = targetAt - now.getTime();
@@ -2995,11 +3112,11 @@
       }
       var t = new Date(targetAt);
       var day = t.getDate() === now.getDate() ? "今日" : "明日";
-      targetText.innerHTML = day + " <strong>" + pad(t.getHours()) + ":" + pad(t.getMinutes()) +
+      setTickText("target", targetText, day + " <strong>" + pad(t.getHours()) + ":" + pad(t.getMinutes()) +
         "</strong> に「蛍の光」が流れます" +
         "（" + (styleId === "random" ? "曲調はランダム" : STYLE_NAMES[styleId]) +
-        (extendCount > 0 ? "・延長" + extendCount + "回目" : "") + "）";
-      leftText.innerHTML = "<small>あと</small>" + fmtLeft(left);
+        (extendCount > 0 ? "・延長" + extendCount + "回目" : "") + "）", true);
+      setTickText("left", leftText, "<small>あと</small>" + fmtLeft(left), true);
     }
     // Re-assert the keep-alive session if iOS paused it, and make
     // sure voice calls are scheduled while ringing (e.g. after the
@@ -3108,7 +3225,18 @@
   /* ---------- fireflies ---------- */
   var canvas = $("fireflies"), ctx = canvas.getContext("2d");
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var flies = [], W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+  var flies = [], W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  var flySprite = document.createElement("canvas");
+  flySprite.width = flySprite.height = 64;
+  (function () {
+    var g = flySprite.getContext("2d");
+    var grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,240,190,1)");
+    grad.addColorStop(0.35, "rgba(255,214,110,0.45)");
+    grad.addColorStop(1, "rgba(255,214,110,0)");
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(32, 32, 32, 0, Math.PI * 2); g.fill();
+  })();
 
   function resize() {
     W = window.innerWidth; H = window.innerHeight;
@@ -3116,7 +3244,7 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   }
   function seed() {
-    var count = Math.round(Math.min(90, Math.max(36, W * H / 16000)));
+    var count = Math.round(Math.min(64, Math.max(32, W * H / 20000)));
     flies = [];
     for (var i = 0; i < count; i++) {
       flies.push({
@@ -3142,12 +3270,9 @@
       var glow = Math.pow(0.5 + 0.5 * Math.sin(t * f.twinkle + f.phase), 2) * bright;
       if (glow < 0.03) return;
       var radius = f.r * (5 + glow * 7);
-      var grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      grad.addColorStop(0, "rgba(255,240,190," + Math.min(0.95, glow) + ")");
-      grad.addColorStop(0.35, "rgba(255,214,110," + glow * 0.45 + ")");
-      grad.addColorStop(1, "rgba(255,214,110,0)");
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = Math.min(0.95, glow);
+      ctx.drawImage(flySprite, x - radius, y - radius, radius * 2, radius * 2);
+      ctx.globalAlpha = 1;
       ctx.fillStyle = "rgba(255,248,220," + Math.min(1, glow + 0.15) + ")";
       ctx.beginPath(); ctx.arc(x, y, f.r, 0, Math.PI * 2); ctx.fill();
     });
