@@ -215,6 +215,25 @@
     margin-top: 36px; font-family: "Shippori Mincho", serif;
     font-size: 15px; letter-spacing: .22em; color: rgba(232, 224, 200, .66); line-height: 2.1;
   }
+  .repeat-row { display: flex; align-items: center; gap: 12px; margin-top: 18px; font-size: 14px; letter-spacing: .12em; color: #c9d2e4; }
+  .unlock-btn {
+    display: none; width: 100%; margin-top: 20px;
+    font: inherit; font-size: 17px; font-weight: 700; letter-spacing: .06em;
+    color: #2a1f05; border: none; border-radius: 999px;
+    padding: 16px 24px; min-height: 58px; cursor: pointer;
+    background: linear-gradient(180deg, #fff3c4, #ffd97a);
+    box-shadow: 0 0 30px rgba(255, 217, 122, .5);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .unlock-btn.show { display: block; }
+  .unlock-btn:focus-visible { outline: 2px solid #ffd97a; outline-offset: 2px; }
+  .closed-panel { margin-top: 22px; }
+  .steps { margin: 0; padding-left: 1.45em; font-size: 14px; line-height: 1.85; color: #b9c4da; }
+  .steps li { margin-bottom: 12px; }
+  .steps li:last-child { margin-bottom: 0; }
+  .steps strong { color: #ffe9a8; }
+  .closed-panel .btn { flex: 1 1 220px; }
+
   @media (max-width: 600px) {
     .moon { width: 36px; height: 36px; top: calc(20px + env(safe-area-inset-top, 0px)); right: 16px; }
     .app-title { font-size: 24px; letter-spacing: .24em; text-indent: .24em; padding-right: 34px; }
@@ -283,6 +302,13 @@
     </div>
     <p class="style-note">試聴ボタンで聴き比べできます。設定中・演奏中でも切り替えられます。</p>
 
+    <div class="repeat-row">
+      <span>くり返し</span>
+      <button type="button" class="chip" id="repeatChip" aria-pressed="false">毎日くり返す</button>
+    </div>
+
+    <button type="button" class="unlock-btn" id="unlockBtn">タップして音を有効にする</button>
+
     <div class="remaining" aria-live="polite">
       <div class="target" id="targetText"></div>
       <div class="left" id="leftText"></div>
@@ -310,7 +336,21 @@
       <output id="volumeOut" for="volume">80%</output>
     </div>
 
-    <p class="note">時刻が来るまで、この画面を開いたままにしてください。設定すると画面が暗くならないよう保ちます（対応端末のみ）。今日のその時刻を過ぎている場合は、明日の同じ時刻に鳴ります。</p>
+    <p class="note">設定はこの端末に保存されます。設定後は画面をロックしたり他のアプリに切り替えても鳴るよう、音声を待機させます。ただしアプリをスワイプで完全に終了すると鳴りません。その場合は下のカレンダー登録やショートカット自動化と組み合わせてください。今日のその時刻を過ぎている場合は、明日の同じ時刻に鳴ります。</p>
+  </section>
+
+  <section class="panel closed-panel" aria-label="閉じていても鳴らすには">
+    <h2>閉じていても鳴らすには</h2>
+    <p class="lead">iPhoneの仕様で、完全に閉じたWebアプリが自分で起動して曲を出すことはできません。その代わり、次の組み合わせで近づけられます。</p>
+    <ol class="steps">
+      <li><strong>画面を閉じるだけなら</strong> — 設定しておけば、画面ロックや他のアプリへの切替中でも、時刻になると「蛍の光」が流れるよう音声を待機させます。アプリを完全に終了したときだけ鳴りません。</li>
+      <li><strong>完全に閉じても知らせる</strong> — カレンダーに登録すると、アプリが閉じていてもiPhoneが5分前と時刻に通知します。通知音はiPhoneの音で曲は流れないので、通知を見たらこのアプリを開いてください。設定は保存されているので、開いて1回タップすればそのまま鳴ります。</li>
+      <li><strong>5分前に自動で開く</strong> — iPhoneの「ショートカット」アプリで「オートメーション」→「時刻」を選び、鳴らしたい5分前（例：16:55）・毎日で、「アプリを開く」からホタルノヒカリを指定し、「実行前に尋ねる」をオフにします。開いた画面を1回タップして音を有効にすれば、あとは時刻に自動で流れます。</li>
+    </ol>
+    <div class="actions">
+      <button type="button" class="btn btn-ghost" id="icsBtn">カレンダーに登録する</button>
+    </div>
+    <p class="note" id="icsNote">設定時刻に、5分前と時刻の通知付きで登録します。「毎日くり返す」がオンなら、毎日くり返しの予定になります。</p>
   </section>
 
   <div class="update-row">
@@ -318,7 +358,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版</span>
+    <span class="version">2026-12-12版（更新2）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -336,6 +376,8 @@
       previewLabel = $("previewLabel"), stopBtn = $("stopBtn"), testChip = $("testChip");
   var volume = $("volume"), volumeOut = $("volumeOut");
   var stylesEl = $("styles");
+  var repeatChip = $("repeatChip"), unlockBtn = $("unlockBtn");
+  var icsBtn = $("icsBtn"), icsNote = $("icsNote");
 
   var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -346,6 +388,12 @@
   var previewing = false;
   var wakeLock = null;
   var styleId = "strings";       // strings | orchestra | piano | musicbox | simple
+  var repeatDaily = false;
+  var scheduledFor = null;       // targetAt value whose audio is pre-scheduled
+  var scheduledCtxAt = null;     // AudioContext time the pre-scheduled song starts
+  var keepAliveAudio = null;
+  var STORAGE_KEY = "hotarunohikari:v1";
+  var MISSED_WINDOW_MS = 30 * 60 * 1000;
 
   /* ---------- audio: 蛍の光 (Auld Lang Syne), F major ---------- */
   // [midi, beats] — dotted-quarter / eighth / quarter / quarter bars,
@@ -546,10 +594,10 @@
     });
   }
 
-  function playSongOnce() {
+  function playSongOnce(offsetSec) {
     var beatSec = STYLES[styleId].beat;
     wet.gain.setTargetAtTime(STYLES[styleId].reverb, actx.currentTime, 0.05);
-    var t0 = actx.currentTime + 0.08;
+    var t0 = actx.currentTime + 0.08 + (offsetSec || 0);
     function at(beat) { return t0 + beat * beatSec; }
 
     if (styleId === "simple") {
@@ -640,6 +688,8 @@
   }
 
   function stopAudio() {
+    scheduledFor = null;
+    scheduledCtxAt = null;
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
     var now = actx ? actx.currentTime : 0, seen = [];
     liveNodes.forEach(function (entry) {
@@ -665,6 +715,147 @@
     }, (songSeconds() + 1.6) * 1000);
   }
 
+  /* ---------- background playback ----------
+     iOS suspends page timers when the app is backgrounded or the screen
+     locks, but audio already scheduled on the AudioContext timeline keeps
+     rendering while an audio session is active. So at arm time we (1) play
+     a near-silent loop through a media element to hold the session, and
+     (2) pre-schedule the song at the target time. A fully terminated app
+     still cannot ring — that needs the calendar / Shortcuts route below. */
+  function silentLoopUrl() {
+    var rate = 8000, seconds = 2, samples = rate * seconds;
+    var buf = new ArrayBuffer(44 + samples * 2);
+    var view = new DataView(buf);
+    function writeStr(off, s) { for (var i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
+    writeStr(0, "RIFF"); view.setUint32(4, 36 + samples * 2, true);
+    writeStr(8, "WAVE"); writeStr(12, "fmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true); view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true); writeStr(36, "data");
+    view.setUint32(40, samples * 2, true);
+    for (var i = 0; i < samples; i++) {
+      // 40 Hz at -60 dB: inaudible, but a real signal so the session stays live
+      view.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 40 * i / rate) * 32), true);
+    }
+    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  }
+
+  function startKeepAlive() {
+    try {
+      if (!keepAliveAudio) {
+        keepAliveAudio = document.createElement("audio");
+        keepAliveAudio.loop = true;
+        keepAliveAudio.setAttribute("playsinline", "");
+        keepAliveAudio.src = silentLoopUrl();
+        keepAliveAudio.style.display = "none";
+        document.body.appendChild(keepAliveAudio);
+      }
+      var p = keepAliveAudio.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+    if ("mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: "蛍の光", artist: "ホタルノヒカリ", album: "設定時刻に流れます"
+        });
+        navigator.mediaSession.playbackState = "playing";
+        navigator.mediaSession.setActionHandler("pause", function () {
+          if (state === "ringing") stopBtn.click();
+          else if (state === "armed") cancelBtn.click();
+        });
+        navigator.mediaSession.setActionHandler("stop", function () {
+          if (state === "ringing") stopBtn.click();
+          else if (state === "armed") cancelBtn.click();
+        });
+      } catch (e) {}
+    }
+  }
+
+  function stopKeepAlive() {
+    if (keepAliveAudio) { try { keepAliveAudio.pause(); } catch (e) {} }
+    if ("mediaSession" in navigator) {
+      try { navigator.mediaSession.playbackState = "none"; } catch (e) {}
+    }
+  }
+
+  function scheduleAlarmAudio() {
+    if (state !== "armed" || targetAt === null || previewing) return;
+    if (!actx || actx.state !== "running") return;
+    var delay = (targetAt - Date.now()) / 1000;
+    if (delay < 0 || delay > 24 * 3600) return;
+    stopAudio();
+    playSongOnce(delay);
+    scheduledFor = targetAt;
+    scheduledCtxAt = actx.currentTime + delay;
+    // top the loop up once the pre-scheduled pass ends, if JS is awake then
+    loopTimer = setTimeout(function () {
+      if (state === "ringing") playLoop();
+    }, (delay + songSeconds() + 1.6) * 1000);
+  }
+
+  function updateUnlock() {
+    var locked = (state === "armed" || state === "ringing") &&
+      (!actx || actx.state !== "running");
+    unlockBtn.classList.toggle("show", locked);
+    unlockBtn.textContent = state === "ringing"
+      ? "タップして蛍の光を流す" : "タップして音を有効にする";
+  }
+
+  function unlockAudio() {
+    if (!ensureAudio()) return;
+    startKeepAlive();
+    function after() {
+      if (state === "ringing") playLoop();
+      else if (state === "armed") scheduleAlarmAudio();
+      updateUnlock();
+    }
+    var p = actx.resume();
+    if (p && p.then) p.then(after).catch(after); else after();
+  }
+
+  function setBadge(on) {
+    try {
+      if (on && navigator.setAppBadge) navigator.setAppBadge(1);
+      else if (!on && navigator.clearAppBadge) navigator.clearAppBadge();
+    } catch (e) {}
+  }
+
+  function requestNotifyPermission() {
+    try {
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(function () {});
+      }
+    } catch (e) {}
+  }
+
+  function notifyRing() {
+    if (!document.hidden) return;
+    try {
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      var title = "ホタルノヒカリ";
+      var opts = { body: "お時間です。「蛍の光」が流れています。", tag: "hotarunohikari" };
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+          if (reg && reg.showNotification) reg.showNotification(title, opts);
+          else new Notification(title, opts);
+        }).catch(function () { try { new Notification(title, opts); } catch (e) {} });
+      } else {
+        new Notification(title, opts);
+      }
+    } catch (e) {}
+  }
+
+  /* ---------- persistence (this device only) ---------- */
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        hhmm: alarmTime.value, styleId: styleId, volume: +volume.value,
+        repeat: repeatDaily, armed: state !== "idle", targetAt: targetAt
+      }));
+    } catch (e) {}
+  }
+
   /* ---------- wake lock ---------- */
   function requestWakeLock() {
     if (!("wakeLock" in navigator)) return;
@@ -679,6 +870,8 @@
     if (document.visibilityState === "visible" && state === "armed") requestWakeLock();
     tick();
   });
+  window.addEventListener("pageshow", function () { tick(); });
+  window.addEventListener("focus", function () { tick(); });
 
   /* ---------- alarm logic ---------- */
   function nextOccurrence(hhmm) {
@@ -697,38 +890,61 @@
     alarmTime.disabled = locked;
     Array.prototype.forEach.call(chips.querySelectorAll(".chip"), function (c) { c.disabled = locked; });
     if (message) statusText.textContent = message;
+    saveSettings();
+    updateUnlock();
   }
 
-  function arm(target, label) {
+  function arm(target, label, opts) {
+    opts = opts || {};
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
     stopPreview();
     targetAt = target.getTime();
-    setState("armed", label + "に「蛍の光」が流れます");
+    setState("armed", opts.message || (label + "に「蛍の光」が流れます"));
     requestWakeLock();
+    startKeepAlive();
+    setBadge(true);
+    scheduleAlarmAudio();
+    updateUnlock();
     tick();
   }
 
   function ring() {
+    var elapsed = targetAt === null ? 0 : Date.now() - targetAt;
+    // the pre-scheduled pass is already sounding: don't restart it
+    var alreadyPlaying = scheduledFor === targetAt && actx && actx.state === "running" &&
+      elapsed < (songSeconds() + 1.6) * 1000;
     setState("ringing", "お時間です — 蛍の光が流れています");
     leftText.innerHTML = "<small>ただいま</small>演奏中";
-    if (ensureAudio()) playLoop();
+    setBadge(false);
+    notifyRing();
+    if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
+    if (alreadyPlaying) { updateUnlock(); return; }
+    if (ensureAudio() && actx.state === "running") {
+      startKeepAlive();
+      playLoop();
+    }
+    updateUnlock();
   }
 
   function disarm(message) {
     stopAudio(); stopPreview();
     targetAt = null;
     releaseWakeLock();
+    stopKeepAlive();
+    setBadge(false);
     setState("idle", message);
   }
 
   armBtn.addEventListener("click", function () {
     if (!alarmTime.value) { statusText.textContent = "時刻を選んでください"; alarmTime.focus(); return; }
+    requestNotifyPermission();
     var t = nextOccurrence(alarmTime.value);
     var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
     arm(t, day + " " + alarmTime.value);
   });
 
   testChip.addEventListener("click", function () {
+    requestNotifyPermission();
     var t = new Date(Date.now() + 60 * 1000);
     alarmTime.value = pad(t.getHours()) + ":" + pad(t.getMinutes());
     syncChips();
@@ -736,7 +952,45 @@
   });
 
   cancelBtn.addEventListener("click", function () { disarm("設定を解除しました"); });
-  stopBtn.addEventListener("click", function () { disarm("曲を止めました。おつかれさまでした"); });
+  stopBtn.addEventListener("click", function () {
+    if (repeatDaily && alarmTime.value) {
+      stopAudio(); stopPreview();
+      var t = nextOccurrence(alarmTime.value);
+      var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
+      arm(t, day + " " + alarmTime.value,
+        { message: "曲を止めました。次は" + day + " " + alarmTime.value + "に流れます" });
+    } else {
+      disarm("曲を止めました。おつかれさまでした");
+    }
+  });
+
+  unlockBtn.addEventListener("click", function () {
+    requestNotifyPermission();
+    unlockAudio();
+  });
+  // any tap can unlock audio (e.g. right after a Shortcuts automation
+  // opens the app), except taps that mean stop / cancel / update
+  document.addEventListener("pointerdown", function (e) {
+    if (state !== "armed" && state !== "ringing") return;
+    if (actx && actx.state === "running") return;
+    var t = e.target;
+    if (t.closest && t.closest("#stopBtn, #cancelBtn, #updateBtn")) return;
+    unlockAudio();
+  });
+
+  function syncRepeatChip() {
+    repeatChip.setAttribute("aria-pressed", repeatDaily ? "true" : "false");
+  }
+  repeatChip.addEventListener("click", function () {
+    repeatDaily = !repeatDaily;
+    syncRepeatChip();
+    saveSettings();
+    if (state === "idle") {
+      statusText.textContent = repeatDaily
+        ? "毎日くり返します（止めても翌日に再設定されます）"
+        : "くり返しをオフにしました";
+    }
+  });
 
   /* ---------- preview ---------- */
   function stopPreview() {
@@ -745,13 +999,18 @@
     previewLabel.textContent = "試聴する";
     if (state !== "ringing") stopAudio();
   }
+  function endPreview() {
+    stopPreview();
+    // previewing cancelled the pre-scheduled alarm pass; put it back
+    if (state === "armed") scheduleAlarmAudio();
+  }
   previewBtn.addEventListener("click", function () {
-    if (previewing) { stopPreview(); return; }
+    if (previewing) { endPreview(); return; }
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
     previewing = true;
     previewLabel.textContent = "試聴を止める";
     stopAudio(); playSongOnce();
-    loopTimer = setTimeout(stopPreview, (songSeconds() + 1.2) * 1000);
+    loopTimer = setTimeout(endPreview, (songSeconds() + 1.2) * 1000);
   });
 
   /* ---------- chips & volume ---------- */
@@ -762,13 +1021,14 @@
   }
   chips.addEventListener("click", function (e) {
     var t = e.target.getAttribute && e.target.getAttribute("data-time");
-    if (t) { alarmTime.value = t; syncChips(); }
+    if (t) { alarmTime.value = t; syncChips(); saveSettings(); }
   });
-  alarmTime.addEventListener("change", syncChips);
+  alarmTime.addEventListener("change", function () { syncChips(); saveSettings(); });
 
   volume.addEventListener("input", function () {
     volumeOut.textContent = volume.value + "%";
     if (master) master.gain.value = volume.value / 100 * 0.9;
+    saveSettings();
   });
 
   /* ---------- update (cache-busting reload) ---------- */
@@ -780,7 +1040,7 @@
     if ((state !== "idle" || previewing) && !updateConfirm) {
       updateConfirm = true;
       updateBtn.classList.add("confirm");
-      updateLabel.textContent = "設定が解除されます。もう一度押すと更新";
+      updateLabel.textContent = "設定は保存されます。更新後はタップして音を有効にし直してください。もう一度押すと更新";
       clearTimeout(updateConfirmTimer);
       updateConfirmTimer = setTimeout(function () {
         updateConfirm = false;
@@ -808,20 +1068,76 @@
   });
 
   /* ---------- style selection ---------- */
+  function applyStyle(id) {
+    if (!STYLES[id]) return;
+    styleId = id;
+    Array.prototype.forEach.call(stylesEl.querySelectorAll(".style-card"), function (c) {
+      c.setAttribute("aria-checked", c.getAttribute("data-style") === id ? "true" : "false");
+    });
+  }
   stylesEl.addEventListener("click", function (e) {
     var card = e.target.closest ? e.target.closest(".style-card") : null;
     if (!card || card.getAttribute("data-style") === styleId) return;
-    styleId = card.getAttribute("data-style");
-    Array.prototype.forEach.call(stylesEl.querySelectorAll(".style-card"), function (c) {
-      c.setAttribute("aria-checked", c === card ? "true" : "false");
-    });
+    applyStyle(card.getAttribute("data-style"));
+    saveSettings();
     if (previewing) {
       stopAudio(); playSongOnce();
-      loopTimer = setTimeout(stopPreview, (songSeconds() + 1.2) * 1000);
+      loopTimer = setTimeout(endPreview, (songSeconds() + 1.2) * 1000);
     } else if (state === "ringing") {
       playLoop();
-    } else if (state === "idle") {
+    } else if (state === "armed") {
+      scheduleAlarmAudio();
+    } else {
       statusText.textContent = "曲調は「" + card.getAttribute("data-name") + "」です";
+    }
+  });
+
+  /* ---------- calendar (.ics) ----------
+     The one route that alerts while the app is fully closed: iOS itself
+     fires the calendar alert. Sound is the system alert tone, not the song. */
+  function icsDate(d) {
+    return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "T" +
+      pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+  }
+  icsBtn.addEventListener("click", function () {
+    if (!alarmTime.value) { statusText.textContent = "時刻を選んでください"; alarmTime.focus(); return; }
+    var start = (state !== "idle" && targetAt !== null)
+      ? new Date(targetAt) : nextOccurrence(alarmTime.value);
+    var end = new Date(start.getTime() + 5 * 60 * 1000);
+    var lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//hotarunohikari//JA",
+      "BEGIN:VEVENT",
+      "UID:hotarunohikari-" + start.getTime() + "@hotarunohikari",
+      "DTSTAMP:" + icsDate(new Date()),
+      "DTSTART:" + icsDate(start),
+      "DTEND:" + icsDate(end),
+      "SUMMARY:蛍の光の時間（" + alarmTime.value + "）",
+      "DESCRIPTION:ホタルノヒカリを開いて、タップして音を有効にしてください。設定は保存されています。"
+    ];
+    if (repeatDaily) lines.push("RRULE:FREQ=DAILY");
+    lines.push(
+      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:5分後に蛍の光の時間です",
+      "TRIGGER:-PT5M", "END:VALARM",
+      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:蛍の光の時間です",
+      "TRIGGER:-PT0M", "END:VALARM",
+      "END:VEVENT", "END:VCALENDAR"
+    );
+    try {
+      var blob = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "hotarunohikari.ics";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      icsNote.textContent = "カレンダーファイルを作成しました。開いて「追加」してください。" +
+        (repeatDaily ? "毎日くり返しの予定です。" : "一度だけの予定です。");
+    } catch (e) {
+      icsNote.textContent = "この端末ではカレンダーファイルを作成できませんでした。";
     }
   });
 
@@ -843,14 +1159,98 @@
 
     if (state === "armed" && targetAt !== null) {
       var left = targetAt - now.getTime();
+      if (left <= -MISSED_WINDOW_MS) {
+        // the app was closed through the alarm time
+        if (repeatDaily && alarmTime.value) {
+          var nt = nextOccurrence(alarmTime.value);
+          var nday = nt.getDate() === now.getDate() ? "今日" : "明日";
+          arm(nt, nday + " " + alarmTime.value,
+            { message: "前回の時刻を過ぎていたため、" + nday + " " + alarmTime.value + "に再設定しました" });
+        } else {
+          disarm("設定時刻を過ぎていたため、設定を解除しました");
+        }
+        return;
+      }
       if (left <= 0) { ring(); return; }
+      // keep the pre-scheduled pass aligned if the audio clock was
+      // suspended while backgrounded (its time froze, wall time did not)
+      if (!previewing && actx && actx.state === "running") {
+        var delay = left / 1000;
+        if (scheduledFor !== targetAt ||
+            Math.abs((actx.currentTime + delay) - scheduledCtxAt) > 2) {
+          scheduleAlarmAudio();
+        }
+      }
       var t = new Date(targetAt);
       var day = t.getDate() === now.getDate() ? "今日" : "明日";
       targetText.innerHTML = day + " <strong>" + pad(t.getHours()) + ":" + pad(t.getMinutes()) +
         "</strong> に「蛍の光」が流れます";
       leftText.innerHTML = "<small>あと</small>" + fmtLeft(left);
     }
+    updateUnlock();
   }
+
+  /* ---------- restore saved settings ----------
+     Reopening the app (by hand, or from a Shortcuts automation a few
+     minutes before) brings the armed alarm back; one tap unlocks audio. */
+  function restoreSettings() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch (e) {}
+    var params = null;
+    try { params = new URLSearchParams(window.location.search); } catch (e) {}
+
+    if (saved) {
+      if (saved.hhmm && /^\d{2}:\d{2}$/.test(saved.hhmm)) alarmTime.value = saved.hhmm;
+      if (saved.styleId) applyStyle(saved.styleId);
+      if (typeof saved.volume === "number") {
+        volume.value = Math.min(100, Math.max(0, saved.volume));
+        volumeOut.textContent = volume.value + "%";
+      }
+      repeatDaily = !!saved.repeat;
+    }
+    if (params) {
+      var pTime = params.get("time");
+      if (pTime && /^\d{2}:\d{2}$/.test(pTime)) alarmTime.value = pTime;
+      if (params.get("style")) applyStyle(params.get("style"));
+      if (params.get("repeat") === "1") repeatDaily = true;
+    }
+    syncChips();
+    syncRepeatChip();
+
+    var now = Date.now();
+    if (saved && saved.armed && saved.targetAt) {
+      if (saved.targetAt > now) {
+        var t = new Date(saved.targetAt);
+        var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
+        arm(t, day + " " + pad(t.getHours()) + ":" + pad(t.getMinutes()),
+          { message: "設定を復元しました。" + day + " " +
+              pad(t.getHours()) + ":" + pad(t.getMinutes()) + "に「蛍の光」が流れます" });
+        return;
+      }
+      if (now - saved.targetAt <= MISSED_WINDOW_MS) {
+        targetAt = saved.targetAt;
+        ring();
+        statusText.textContent = "お時間です — 蛍の光が流れています";
+        return;
+      }
+      if (repeatDaily && alarmTime.value) {
+        var nt = nextOccurrence(alarmTime.value);
+        var nday = nt.getDate() === new Date().getDate() ? "今日" : "明日";
+        arm(nt, nday + " " + alarmTime.value,
+          { message: "前回の時刻を過ぎていたため、" + nday + " " + alarmTime.value + "に再設定しました" });
+        return;
+      }
+      targetAt = null;
+      setState("idle", "設定時刻を過ぎていたため、設定を解除しました");
+      return;
+    }
+    if (params && params.get("arm") === "1" && alarmTime.value) {
+      var at = nextOccurrence(alarmTime.value);
+      var aday = at.getDate() === new Date().getDate() ? "今日" : "明日";
+      arm(at, aday + " " + alarmTime.value);
+    }
+  }
+  restoreSettings();
   tick();
   setInterval(tick, 200);
 
