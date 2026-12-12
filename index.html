@@ -125,6 +125,21 @@
   .chip:disabled { opacity: .45; cursor: default; }
   .chip.test { border-style: dashed; }
 
+  .style-label { margin: 24px 0 10px; font-size: 14px; letter-spacing: .12em; color: #c9d2e4; }
+  .styles { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 8px; }
+  .style-card {
+    font: inherit; text-align: left; color: #e8e0c8;
+    background: rgba(255,255,255,.05);
+    border: 1px solid rgba(255,255,255,.16); border-radius: 14px;
+    padding: 12px 14px; min-height: 64px; cursor: pointer;
+  }
+  .style-card .name { display: block; font-size: 15px; font-weight: 700; letter-spacing: .06em; }
+  .style-card .desc { display: block; margin-top: 3px; font-size: 12px; line-height: 1.55; color: #a8b3c7; }
+  .style-card:hover { border-color: rgba(255,217,122,.55); }
+  .style-card[aria-checked="true"] { background: rgba(255,217,122,.14); border-color: #ffd97a; }
+  .style-card[aria-checked="true"] .name { color: #ffe9a8; }
+  .style-note { margin: 10px 0 0; font-size: 12.5px; line-height: 1.7; color: #93a2bd; }
+
   .remaining {
     margin-top: 20px; padding: 16px 18px; border-radius: 16px;
     background: rgba(255, 217, 122, .08); border: 1px solid rgba(255, 217, 122, .20);
@@ -169,7 +184,7 @@
   .btn-cancel { display: none; }
   body.armed .btn-cancel { display: inline-flex; flex: 1 1 200px; }
   body.ringing .btn-cancel { display: none; }
-  .btn:focus-visible, .chip:focus-visible { outline: 2px solid #ffd97a; outline-offset: 2px; }
+  .btn:focus-visible, .chip:focus-visible, .style-card:focus-visible { outline: 2px solid #ffd97a; outline-offset: 2px; }
 
   .volume { display: flex; align-items: center; gap: 12px; margin-top: 20px; font-size: 14px; color: #c9d2e4; }
   .volume input[type="range"] { flex: 1; accent-color: #f5c95c; min-height: 36px; }
@@ -223,6 +238,31 @@
       <button type="button" class="chip test" id="testChip">1分後で試す</button>
     </div>
 
+    <p class="style-label" id="styleLabel">曲調</p>
+    <div class="styles" id="styles" role="radiogroup" aria-labelledby="styleLabel">
+      <button type="button" class="style-card" role="radio" aria-checked="true" data-style="strings" data-name="ストリングス">
+        <span class="name">ストリングス</span>
+        <span class="desc">閉店の定番。弦楽アンサンブルでゆったりと</span>
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="orchestra" data-name="オーケストラ">
+        <span class="name">オーケストラ</span>
+        <span class="desc">弦に木管と金管を重ねた、華やかな響き</span>
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="piano" data-name="ピアノ">
+        <span class="name">ピアノ</span>
+        <span class="desc">伴奏つきの、落ち着いたピアノ</span>
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="musicbox" data-name="オルゴール">
+        <span class="name">オルゴール</span>
+        <span class="desc">高く澄んだ、やさしい音色</span>
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="simple" data-name="シンプル">
+        <span class="name">シンプル</span>
+        <span class="desc">これまでの素朴な音色</span>
+      </button>
+    </div>
+    <p class="style-note">試聴ボタンで聴き比べできます。設定中・演奏中でも切り替えられます。</p>
+
     <div class="remaining" aria-live="polite">
       <div class="target" id="targetText"></div>
       <div class="left" id="leftText"></div>
@@ -267,6 +307,7 @@
   var armBtn = $("armBtn"), cancelBtn = $("cancelBtn"), previewBtn = $("previewBtn"),
       previewLabel = $("previewLabel"), stopBtn = $("stopBtn"), testChip = $("testChip");
   var volume = $("volume"), volumeOut = $("volumeOut");
+  var stylesEl = $("styles");
 
   var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -276,6 +317,7 @@
   var targetAt = null;           // ms timestamp of the alarm
   var previewing = false;
   var wakeLock = null;
+  var styleId = "strings";       // strings | orchestra | piano | musicbox | simple
 
   /* ---------- audio: 蛍の光 (Auld Lang Syne), F major ---------- */
   // [midi, beats] — dotted-quarter / eighth / quarter / quarter bars,
@@ -306,11 +348,48 @@
     [34,53],[38,48],[42,50],[46,48],
     [51,53],[55,48],[59,50],[63,48],[64,53]
   ];
-  var BEAT = 0.62; // seconds per quarter note
   var SONG_BEATS = MELODY.reduce(function (s, n) { return s + n[1]; }, 0);
-  var SONG_SEC = SONG_BEATS * BEAT;
 
-  var actx = null, master = null, liveNodes = [], loopTimer = null;
+  // beat: seconds per quarter note / reverb: hall wet level per arrangement
+  var STYLES = {
+    strings:   { beat: 0.72, reverb: 0.55 },
+    orchestra: { beat: 0.68, reverb: 0.60 },
+    piano:     { beat: 0.62, reverb: 0.35 },
+    musicbox:  { beat: 0.56, reverb: 0.45 },
+    simple:    { beat: 0.62, reverb: 0.15 }
+  };
+  function songSeconds() { return SONG_BEATS * STYLES[styleId].beat; }
+
+  // chord tones (pad voicing) for each bass root: F / C / Bb / Dm
+  var CHORD_TONES = {
+    53: [57, 60, 65],
+    48: [55, 60, 64],
+    46: [58, 62, 65],
+    50: [57, 62, 65]
+  };
+  var SEGMENTS = [[0, 53]].concat(BASS).map(function (b, i, arr) {
+    var next = i + 1 < arr.length ? arr[i + 1][0] : SONG_BEATS;
+    return { beat: b[0], root: b[1], tones: CHORD_TONES[b[1]],
+             dur: Math.min(4, next - b[0]) };
+  });
+
+  var actx = null, master = null, bus = null, wet = null;
+  var liveNodes = [], loopTimer = null;
+
+  function makeImpulse(seconds) {
+    var rate = actx.sampleRate, len = Math.floor(rate * seconds);
+    var buf = actx.createBuffer(2, len, rate);
+    for (var ch = 0; ch < 2; ch++) {
+      var data = buf.getChannelData(ch), smooth = 0;
+      for (var i = 0; i < len; i++) {
+        var t = i / len;
+        // one-pole smoothing keeps the hall warm rather than hissy
+        smooth += 0.22 * ((Math.random() * 2 - 1) - smooth);
+        data[i] = smooth * Math.pow(1 - t, 2.6) * 2.4;
+      }
+    }
+    return buf;
+  }
 
   function ensureAudio() {
     if (!actx) {
@@ -322,45 +401,230 @@
       master = actx.createGain();
       master.gain.value = volume.value / 100 * 0.9;
       master.connect(comp);
+      bus = actx.createGain();          // dry path
+      bus.connect(master);
+      wet = actx.createGain();          // hall reverb send
+      wet.gain.value = STYLES[styleId].reverb;
+      var verb = actx.createConvolver();
+      verb.buffer = makeImpulse(3.2);
+      var verbOut = actx.createGain();
+      verbOut.gain.value = 0.8;
+      wet.connect(verb); verb.connect(verbOut); verbOut.connect(master);
     }
     if (actx.state === "suspended") actx.resume();
     return true;
   }
 
-  function tone(midi, startAt, durBeats, peak, type) {
-    var freq = 440 * Math.pow(2, (midi - 69) / 12);
-    var dur = Math.max(durBeats * BEAT, 0.4);
+  function freq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+  function connectOut(g) { g.connect(bus); g.connect(wet); }
+  function register(osc, gainNode) { liveNodes.push({ osc: osc, gain: gainNode }); }
+
+  function tone(midi, startAt, durBeats, peak, type, beatSec) {
+    var f0 = freq(midi);
+    var dur = Math.max(durBeats * beatSec, 0.4);
     var g = actx.createGain();
-    g.connect(master);
+    connectOut(g);
     g.gain.setValueAtTime(0, startAt);
     g.gain.linearRampToValueAtTime(peak, startAt + 0.025);
     g.gain.exponentialRampToValueAtTime(Math.max(peak * 0.22, 0.001), startAt + Math.min(dur, 1.6));
     g.gain.exponentialRampToValueAtTime(0.0008, startAt + dur + 1.1);
     [[1, type, 1], [2, "sine", 0.32], [3, "sine", 0.10]].forEach(function (h) {
       var o = actx.createOscillator();
-      o.type = h[1]; o.frequency.value = freq * h[0];
+      o.type = h[1]; o.frequency.value = f0 * h[0];
       var og = actx.createGain(); og.gain.value = h[2];
       o.connect(og); og.connect(g);
       o.start(startAt); o.stop(startAt + dur + 1.3);
-      liveNodes.push(o);
+      register(o, g);
+    });
+  }
+
+  // decaying struck/plucked voice: piano, harp, music box
+  function pluck(midi, startAt, peak, decay, harmonics) {
+    var f0 = freq(midi);
+    var g = actx.createGain();
+    connectOut(g);
+    g.gain.setValueAtTime(0, startAt);
+    g.gain.linearRampToValueAtTime(peak, startAt + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0008, startAt + decay);
+    var total = harmonics.reduce(function (s, h) { return s + h[1]; }, 0);
+    harmonics.forEach(function (h) {
+      var o = actx.createOscillator();
+      o.type = h[2] || "sine"; o.frequency.value = f0 * h[0];
+      var og = actx.createGain(); og.gain.value = h[1] / total;
+      o.connect(og); og.connect(g);
+      o.start(startAt); o.stop(startAt + decay + 0.1);
+      register(o, g);
+    });
+  }
+  var PIANO_HARM = [[1, 1, "triangle"], [2, 0.45], [3, 0.18], [4, 0.07]];
+  var HARP_HARM  = [[1, 1], [2, 0.35], [3, 0.12]];
+  var BOX_HARM   = [[1, 1], [2, 0.22], [4, 0.06]];
+
+  // sustained ensemble voice: detuned oscillators through a lowpass,
+  // slow swell in, legato release, optional delayed vibrato
+  function sustain(midi, startAt, durSec, peak, opts) {
+    var g = actx.createGain();
+    connectOut(g);
+    var attack = opts.attack || 0.09, release = opts.release || 0.35;
+    g.gain.setValueAtTime(0, startAt);
+    g.gain.linearRampToValueAtTime(peak, startAt + attack);
+    g.gain.linearRampToValueAtTime(peak * 0.85, startAt + Math.max(attack + 0.05, durSec));
+    g.gain.linearRampToValueAtTime(0.0001, startAt + durSec + release);
+    var filter = actx.createBiquadFilter();
+    filter.type = "lowpass"; filter.Q.value = 0.4;
+    filter.frequency.setValueAtTime((opts.cutoff || 1500) * 0.75, startAt);
+    filter.frequency.linearRampToValueAtTime(opts.cutoff || 1500, startAt + attack + 0.15);
+    filter.connect(g);
+    var detunes = opts.detunes || [0];
+    var lfo = null, lfoGain = null;
+    if (opts.vibrato) {
+      lfo = actx.createOscillator();
+      lfo.type = "sine"; lfo.frequency.value = 5.3;
+      lfoGain = actx.createGain();
+      lfoGain.gain.setValueAtTime(0, startAt);
+      lfoGain.gain.linearRampToValueAtTime(opts.vibrato, startAt + 0.55);
+      lfo.connect(lfoGain);
+      lfo.start(startAt); lfo.stop(startAt + durSec + release + 0.1);
+      register(lfo, g);
+    }
+    detunes.forEach(function (cents) {
+      var o = actx.createOscillator();
+      o.type = opts.type || "sawtooth";
+      o.frequency.value = freq(midi);
+      o.detune.value = cents;
+      if (lfoGain) lfoGain.connect(o.detune);
+      var og = actx.createGain(); og.gain.value = 1 / detunes.length;
+      o.connect(og); og.connect(filter);
+      o.start(startAt); o.stop(startAt + durSec + release + 0.1);
+      register(o, g);
+    });
+  }
+
+  function timpani(rootMidi, startAt) {
+    var f0 = freq(rootMidi - 12);
+    var g = actx.createGain();
+    connectOut(g);
+    g.gain.setValueAtTime(0, startAt);
+    g.gain.linearRampToValueAtTime(0.20, startAt + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0008, startAt + 1.5);
+    [[1, 1], [1.5, 0.3]].forEach(function (h) {
+      var o = actx.createOscillator();
+      o.type = "sine"; o.frequency.setValueAtTime(f0 * h[0], startAt);
+      o.frequency.exponentialRampToValueAtTime(f0 * h[0] * 0.93, startAt + 0.9);
+      var og = actx.createGain(); og.gain.value = h[1];
+      o.connect(og); og.connect(g);
+      o.start(startAt); o.stop(startAt + 1.6);
+      register(o, g);
     });
   }
 
   function playSongOnce() {
-    var t0 = actx.currentTime + 0.08, beat = 0;
+    var beatSec = STYLES[styleId].beat;
+    wet.gain.setTargetAtTime(STYLES[styleId].reverb, actx.currentTime, 0.05);
+    var t0 = actx.currentTime + 0.08;
+    function at(beat) { return t0 + beat * beatSec; }
+
+    if (styleId === "simple") {
+      var b = 0;
+      MELODY.forEach(function (n) {
+        tone(n[0], at(b), n[1], 0.42, "triangle", beatSec);
+        b += n[1];
+      });
+      BASS.forEach(function (seg) {
+        tone(seg[1], at(seg[0]), 3.4, 0.13, "sine", beatSec);
+        tone(seg[1] + 7, at(seg[0]), 3.4, 0.045, "sine", beatSec);
+      });
+      return;
+    }
+
+    /* melody */
+    var beat = 0;
     MELODY.forEach(function (n) {
-      tone(n[0], t0 + beat * BEAT, n[1], 0.42, "triangle");
+      var start = at(beat), dur = n[1] * beatSec;
+      if (styleId === "strings" || styleId === "orchestra") {
+        sustain(n[0], start, dur, styleId === "strings" ? 0.30 : 0.26,
+          { detunes: [-8, -3, 3, 8], cutoff: 1650, attack: 0.09, release: 0.4, vibrato: 6 });
+        sustain(n[0] - 12, start, dur, 0.10,
+          { detunes: [-4, 4], cutoff: 850, attack: 0.11, release: 0.4, vibrato: 5 });
+        if (styleId === "orchestra") {
+          sustain(n[0] + 12, start, dur, 0.055,
+            { type: "sine", detunes: [0], cutoff: 4000, attack: 0.07, release: 0.3, vibrato: 9 });
+          sustain(n[0], start, dur, 0.045,
+            { type: "triangle", detunes: [0], cutoff: 2200, attack: 0.06, release: 0.3, vibrato: 7 });
+        }
+      } else if (styleId === "piano") {
+        pluck(n[0], start, 0.36, Math.max(2.6, dur + 1.6), PIANO_HARM);
+      } else if (styleId === "musicbox") {
+        pluck(n[0], start, 0.32, 2.1, BOX_HARM);
+        pluck(n[0] + 12, start, 0.10, 1.5, BOX_HARM);
+      }
       beat += n[1];
     });
-    BASS.forEach(function (b) {
-      tone(b[1], t0 + b[0] * BEAT, 3.4, 0.13, "sine");
-      tone(b[1] + 7, t0 + b[0] * BEAT, 3.4, 0.045, "sine");
+
+    /* accompaniment per chord segment */
+    SEGMENTS.forEach(function (seg) {
+      var start = at(seg.beat), dur = seg.dur * beatSec;
+      if (styleId === "strings" || styleId === "orchestra") {
+        sustain(seg.root, start, dur, styleId === "strings" ? 0.11 : 0.13,
+          { detunes: [-3, 3], cutoff: 430, attack: 0.13, release: 0.5 });
+        sustain(seg.root, start, dur, 0.055,
+          { type: "sine", detunes: [0], cutoff: 600, attack: 0.1, release: 0.5 });
+        if (seg.dur >= 2) {
+          seg.tones.forEach(function (m) {
+            sustain(m, start, dur, styleId === "strings" ? 0.040 : 0.032,
+              { detunes: [-6, 6], cutoff: 1050, attack: 0.42, release: 0.55, vibrato: 5 });
+          });
+          if (styleId === "orchestra") {
+            seg.tones.forEach(function (m) {
+              sustain(m - 12, start, dur, 0.042,
+                { detunes: [-4, 4], cutoff: 620, attack: 0.26, release: 0.5 });
+            });
+          }
+          // harp glissando into the bar, like a department-store arrangement
+          seg.tones.concat([seg.root + 24]).forEach(function (m, i) {
+            pluck(m + 12, start + i * 0.5 * beatSec,
+              styleId === "strings" ? 0.038 : 0.046, 1.7, HARP_HARM);
+          });
+        }
+      } else if (styleId === "piano") {
+        pluck(seg.root, start, 0.16, 3.2, PIANO_HARM);
+        if (seg.dur >= 2) {
+          pluck(seg.root + 7, at(seg.beat + 2), 0.08, 2.6, PIANO_HARM);
+          var pattern = [0, 1, 2, 1];
+          for (var p = 0.5, i = 0; p < seg.dur; p += 0.5, i++) {
+            pluck(seg.tones[pattern[i % 4]] + 12, at(seg.beat + p), 0.052, 2.1, PIANO_HARM);
+          }
+        }
+      } else if (styleId === "musicbox") {
+        pluck(seg.root + 12, start, 0.075, 2.6, BOX_HARM);
+        if (seg.dur >= 2) {
+          pluck(seg.tones[2] + 12, at(seg.beat + 2), 0.038, 2.0, BOX_HARM);
+        }
+      }
     });
+
+    if (styleId === "orchestra") {
+      [1, 17, 34, 51].forEach(function (phraseBeat) {
+        var seg = SEGMENTS.filter(function (s) { return s.beat === phraseBeat; })[0];
+        if (seg) timpani(seg.root, at(phraseBeat));
+      });
+    }
   }
 
   function stopAudio() {
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
-    liveNodes.forEach(function (o) { try { o.stop(); } catch (e) {} });
+    var now = actx ? actx.currentTime : 0, seen = [];
+    liveNodes.forEach(function (entry) {
+      if (seen.indexOf(entry.gain) === -1) {
+        seen.push(entry.gain);
+        try {
+          entry.gain.gain.cancelScheduledValues(now);
+          entry.gain.gain.setValueAtTime(entry.gain.gain.value, now);
+          entry.gain.gain.linearRampToValueAtTime(0.0001, now + 0.07);
+        } catch (e) {}
+      }
+      try { entry.osc.stop(now + 0.09); } catch (e) {}
+    });
     liveNodes = [];
   }
 
@@ -370,7 +634,7 @@
     if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
     loopTimer = setTimeout(function () {
       if (state === "ringing") playLoop();
-    }, (SONG_SEC + 1.6) * 1000);
+    }, (songSeconds() + 1.6) * 1000);
   }
 
   /* ---------- wake lock ---------- */
@@ -459,7 +723,7 @@
     previewing = true;
     previewLabel.textContent = "試聴を止める";
     stopAudio(); playSongOnce();
-    loopTimer = setTimeout(stopPreview, (SONG_SEC + 1.2) * 1000);
+    loopTimer = setTimeout(stopPreview, (songSeconds() + 1.2) * 1000);
   });
 
   /* ---------- chips & volume ---------- */
@@ -477,6 +741,24 @@
   volume.addEventListener("input", function () {
     volumeOut.textContent = volume.value + "%";
     if (master) master.gain.value = volume.value / 100 * 0.9;
+  });
+
+  /* ---------- style selection ---------- */
+  stylesEl.addEventListener("click", function (e) {
+    var card = e.target.closest ? e.target.closest(".style-card") : null;
+    if (!card || card.getAttribute("data-style") === styleId) return;
+    styleId = card.getAttribute("data-style");
+    Array.prototype.forEach.call(stylesEl.querySelectorAll(".style-card"), function (c) {
+      c.setAttribute("aria-checked", c === card ? "true" : "false");
+    });
+    if (previewing) {
+      stopAudio(); playSongOnce();
+      loopTimer = setTimeout(stopPreview, (songSeconds() + 1.2) * 1000);
+    } else if (state === "ringing") {
+      playLoop();
+    } else if (state === "idle") {
+      statusText.textContent = "曲調は「" + card.getAttribute("data-name") + "」です";
+    }
   });
 
   /* ---------- clock ---------- */
