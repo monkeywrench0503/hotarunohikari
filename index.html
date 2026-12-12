@@ -547,7 +547,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新18）</span>
+    <span class="version">2026-12-12版（更新19）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -2236,7 +2236,7 @@
   /* ---------- voice message ----------
      When the song starts and voice messages are on, a fixed opening
      line ("そろそろお時間です。") is spoken 5 seconds in, whether or
-     not any names are registered. After that, every 30 seconds a
+     not any names are registered. After that, every 15 seconds a
      synthesized voice calls out one participant by name ("○○さん、…")
      with a randomly chosen closing-time line. The voice is simply
      layered over the song. Names and the
@@ -2245,7 +2245,7 @@
      locked the calls may wait until the phone is next unlocked. */
   var VOICE_INTRO = "そろそろお時間です。";
   var VOICE_INTRO_DELAY_MS = 5000;    // opening line, after the song starts
-  var VOICE_INTERVAL_MS = 30000;      // then a random call every 30 seconds
+  var VOICE_INTERVAL_MS = 15000;      // then a random call every 15 seconds
   var VOICE_PHRASES = [
     "今日は楽しめましたか？",
     "そろそろ時間ですが、飲み足りないですか？",
@@ -2309,16 +2309,23 @@
   /* Male / female voice switching: speechSynthesis voices carry no
      gender field, so classify the Japanese voices by their well-known
      names (iOS: Kyoko / Otoya, Windows & Edge: Haruka, Nanami /
-     Ichiro, Keita, and so on). When both a male and a female voice
-     exist, each message randomly picks one (never the same gender
-     three times in a row, so the switching is actually heard). When
-     the device has no male Japanese voice, it stays female-only. */
-  var FEMALE_VOICE_HINTS = ["female", "女性", "kyoko", "haruka", "ayumi",
-    "sayaka", "nanami", "aoi", "mayu", "shiori", "mizuki", "kazuha",
-    "tomoko", "yuki", "sakura", "google 日本語", "google japanese"];
-  var MALE_VOICE_HINTS = ["male", "男性", "otoya", "ichiro", "hattori",
-    "keita", "daichi", "naoki", "takumi", "hiroshi", "kenji", "ryota",
-    "sota", "kenta", "yuji", "takashi"];
+     Ichiro, Keita, and so on). Each message randomly picks a gender
+     (never the same gender three times in a row, so the switching is
+     actually heard). A web page can only use voices installed on the
+     device: on an iPhone that has only Kyoko (the usual default --
+     Otoya has to be downloaded in Settings > Accessibility > Spoken
+     Content > Voices > Japanese), there is no real male voice to
+     pick. For those devices the "male" turns are spoken by the
+     female voice pitch-shifted well down, so the two voices still
+     alternate; once a real male voice is installed it is used
+     automatically. The hint text says which is happening. */
+  var FEMALE_VOICE_HINTS = ["female", "女性", "kyoko", "きょうこ", "京子",
+    "haruka", "ayumi", "sayaka", "nanami", "aoi", "mayu", "shiori",
+    "mizuki", "kazuha", "tomoko", "yuki", "sakura",
+    "google 日本語", "google japanese"];
+  var MALE_VOICE_HINTS = ["male", "男性", "otoya", "おとや", "ichiro",
+    "hattori", "keita", "daichi", "naoki", "takumi", "hiroshi",
+    "kenji", "ryota", "sota", "kenta", "yuji", "takashi"];
   function classifySpeechVoice(voice) {
     var s = ((voice.name || "") + " " + (voice.voiceURI || "")).toLowerCase();
     var i;
@@ -2347,7 +2354,22 @@
     });
     return best;
   }
-  // Returns { voice, gender, bothAvailable } or null.
+  function chooseSpeechGender() {
+    var gender;
+    if (speechGenderStreak >= 2 && lastSpeechGender) {
+      gender = lastSpeechGender === "male" ? "female" : "male";
+    } else {
+      gender = Math.random() < 0.5 ? "male" : "female";
+    }
+    if (gender === lastSpeechGender) speechGenderStreak++;
+    else { lastSpeechGender = gender; speechGenderStreak = 1; }
+    return gender;
+  }
+  // Returns { voice, gender, baseGender, simulated } or null.
+  // "gender" is the voice the listener should hear; "baseGender" is
+  // the installed voice actually speaking, and "simulated" marks the
+  // turns where pitch-shifting stands in for a gender the device
+  // does not have installed.
   function pickSpeechVoice() {
     var voices;
     try { voices = window.speechSynthesis.getVoices(); } catch (e) { return null; }
@@ -2361,25 +2383,21 @@
       if (g === "male") males.push(v);
       else if (g === "female") females.push(v);
     });
+    var gender = chooseSpeechGender();
     if (males.length && females.length) {
-      var gender;
-      if (speechGenderStreak >= 2 && lastSpeechGender) {
-        gender = lastSpeechGender === "male" ? "female" : "male";
-      } else {
-        gender = Math.random() < 0.5 ? "male" : "female";
-      }
-      if (gender === lastSpeechGender) speechGenderStreak++;
-      else { lastSpeechGender = gender; speechGenderStreak = 1; }
       return { voice: bestSpeechVoice(gender === "male" ? males : females),
-               gender: gender, bothAvailable: true };
+               gender: gender, baseGender: gender, simulated: false };
     }
     if (females.length) {
-      return { voice: bestSpeechVoice(females), gender: "female", bothAvailable: false };
+      return { voice: bestSpeechVoice(females), gender: gender,
+               baseGender: "female", simulated: gender === "male" };
     }
     if (males.length) {
-      return { voice: bestSpeechVoice(males), gender: "male", bothAvailable: false };
+      return { voice: bestSpeechVoice(males), gender: gender,
+               baseGender: "male", simulated: gender === "female" };
     }
-    return { voice: bestSpeechVoice(ja), gender: null, bothAvailable: false };
+    return { voice: bestSpeechVoice(ja), gender: gender,
+             baseGender: null, simulated: true };
   }
 
   function pickVoiceText() {
@@ -2447,10 +2465,11 @@
     var picked = pickSpeechVoice();
     if (state === "ringing" || previewing) setDuck(IS_IOS ? 1.25 : 1);
     voiceHint.textContent = "「" + text + "」" +
-      (picked && picked.bothAvailable
-        ? "（" + (picked.gender === "male" ? "男性" : "女性") + "の声）"
-        : picked && picked.gender === "female"
-          ? "（この端末では女性の声のみ）" : "");
+      (!picked ? ""
+        : picked.simulated
+          ? (picked.gender === "male"
+              ? "（男性風の低めの声）" : "（女性風の高めの声）")
+          : "（" + (picked.gender === "male" ? "男性" : "女性") + "の声）");
     var attempts = 0, finished = false, retryScheduled = false;
     function done() {
       if (token !== voiceToken || finished) return;
@@ -2507,7 +2526,17 @@
       utter.rate = 1.05;   // about 1.1x the original 0.95 (1.2x was too fast)
       utter.volume = 1;
       if (picked && picked.voice) utter.voice = picked.voice;
-      utter.pitch = picked && picked.gender === "male" ? 1.0 : 1.08;
+      if (picked && picked.simulated && picked.gender === "male") {
+        // No male voice installed: pitch the female voice well down
+        // and slow it a touch, so it reads as a different, male-ish
+        // speaker rather than the same voice.
+        utter.pitch = 0.55;
+        utter.rate = 0.98;
+      } else if (picked && picked.simulated && picked.gender === "female") {
+        utter.pitch = picked.baseGender === "male" ? 1.65 : 1.3;
+      } else {
+        utter.pitch = picked && picked.gender === "male" ? 1.0 : 1.08;
+      }
       utter.onend = done;
       utter.onerror = function () { scheduleRetry(); };
       speechUtterances = [utter];   // keep a reference (GC bug workaround)
@@ -2563,7 +2592,7 @@
 
   // Schedules the next spoken line. The first line of a ring is
   // always the fixed opening line; after that, random name calls
-  // follow every 30 seconds (start to start) while names exist.
+  // follow every 15 seconds (start to start) while names exist.
   function scheduleVoiceMessages(delayMs, force) {
     if (voiceTimer && !force) return;
     if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; }
@@ -2581,6 +2610,19 @@
       }
       scheduleVoiceMessages(VOICE_INTERVAL_MS);
     }, delayMs);
+  }
+
+  // Switching voice messages on while the song is already playing:
+  // speak the opening line right now, inside the tap (which is also
+  // the user gesture iOS wants, so no primer), then keep calling
+  // every 15 seconds from there -- exactly as if it had been on
+  // from the start, just starting at the switch-on moment.
+  function startVoiceMessagesNow() {
+    if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; }
+    voiceIntroDone = true;
+    speechPrimed = true;   // speaking in this tap is the gesture
+    if (!speakText(VOICE_INTRO)) return;
+    if (voiceNames.length) scheduleVoiceMessages(VOICE_INTERVAL_MS);
   }
 
   function renderNames() {
@@ -2642,14 +2684,22 @@
   });
 
   function setVoiceEnabled(on, quiet) {
+    var wasEnabled = voiceEnabled;
     voiceEnabled = !!on;
     voiceOnBtn.setAttribute("aria-pressed", voiceEnabled ? "true" : "false");
     voiceOffBtn.setAttribute("aria-pressed", voiceEnabled ? "false" : "true");
+    // Off -> on in the middle of a ring starts the voice messages
+    // on the spot (opening line immediately, then every 15 seconds),
+    // even if they were off when the alarm was set.
+    var speakNow = voiceEnabled && !wasEnabled && !quiet && state === "ringing";
     if (!voiceEnabled) stopVoiceMessages();
+    else if (speakNow) startVoiceMessagesNow();
     else if (state === "ringing") scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
     if (!quiet) {
-      voiceHint.textContent = voiceEnabled
-        ? "読み上げはオンです" : "読み上げはオフです";
+      if (!speakNow) {
+        voiceHint.textContent = voiceEnabled
+          ? "読み上げはオンです" : "読み上げはオフです";
+      }
       saveSettings();
     }
   }
