@@ -547,7 +547,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新16）</span>
+    <span class="version">2026-12-12版（更新17）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -588,9 +588,7 @@
   var extendCount = 0;           // extensions since the current setting was made
   var scheduledFor = null;       // targetAt value whose audio is pre-scheduled
   var scheduledCtxAt = null;     // AudioContext time the pre-scheduled song starts
-  var keepAliveAudio = null;
   var keepAliveWanted = false;   // armed/ringing: keep the session alive
-  var keepAliveRetryAt = 0;      // throttle for keep-alive restart attempts
   var keepOsc = null, keepOscGain = null;  // near-silent WebAudio keep-alive
   var wakeLockSentinel = null;   // screen wake lock while armed/ringing
   var voiceNames = [];           // participants to call out when it rings
@@ -1919,39 +1917,16 @@
      iOS suspends page timers when the app is backgrounded or the screen
      locks, but audio already scheduled on the AudioContext timeline keeps
      rendering while an audio session is active. So at arm time we layer
-     every keep-alive we can: (1) a very quiet low-frequency loop through
-     a media element (a real media playback session, with lock-screen
-     controls via MediaSession), (2) a near-silent oscillator keeping the
-     WebAudio graph rendering, (3) navigator.audioSession = "playback",
-     and (4) the song itself pre-scheduled on the audio timeline, so it
+     every keep-alive we can: (1) a near-silent oscillator keeping the
+     WebAudio graph rendering, (2) navigator.audioSession = "playback",
+     MediaSession metadata for the lock screen, and (3) the song itself
+     pre-scheduled on the audio timeline, so it
      starts on time even though no timer fires while backgrounded.
      Restart attempts are wired to pause/stall events and to the clock
      tick, in case iOS interrupts the session. What no web page can do
      is make sound after being fully terminated or reloaded without a
      tap: browsers require a user gesture first, which is what the
      unlock button is for. */
-  function silentLoopUrl() {
-    var rate = 22050, seconds = 4, samples = rate * seconds;
-    var buf = new ArrayBuffer(44 + samples * 2);
-    var view = new DataView(buf);
-    function writeStr(off, s) { for (var i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
-    writeStr(0, "RIFF"); view.setUint32(4, 36 + samples * 2, true);
-    writeStr(8, "WAVE"); writeStr(12, "fmt ");
-    view.setUint32(16, 16, true); view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true); view.setUint32(24, rate, true);
-    view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true); writeStr(36, "data");
-    view.setUint32(40, samples * 2, true);
-    for (var i = 0; i < samples; i++) {
-      // 40 Hz at about -35 dBFS: far below audibility on a phone
-      // speaker (which cannot reproduce 40 Hz anyway), but a clearly
-      // real signal, so iOS treats this as genuine media playback
-      // rather than silence it may suspend.
-      view.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 40 * i / rate) * 600), true);
-    }
-    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-  }
-
   function mediaMetadataFor(artist, album) {
     return new MediaMetadata({
       title: "蛍の光",
@@ -1984,50 +1959,22 @@
     keepOsc = null; keepOscGain = null;
   }
 
-  function playKeepAliveElement() {
-    if (!keepAliveAudio) return;
-    try {
-      var p = keepAliveAudio.play();
-      if (p && p.catch) p.catch(function () {});
-    } catch (e) {}
-  }
-  // iOS sometimes pauses background media (interruptions, route
-  // changes). If we still want the session, try to restart it, but
-  // not in a tight loop.
+  // NOTE: an earlier version also looped a near-silent WAV through a
+  // media element as a keep-alive. On the owner's iPhone that element
+  // kept taking the audio session away from WebAudio: right after
+  // arming, the context sat in "interrupted", the "tap to enable
+  // sound" button stayed on screen for the whole countdown, and
+  // tapping it could not win the session back until ring time. The
+  // keep-alive is now WebAudio-only (the near-silent oscillator
+  // above), which cannot interrupt itself.
   function restartKeepAliveSoon() {
     if (!keepAliveWanted || state === "idle") return;
-    if (!actx || actx.state !== "running") return;
-    var now = Date.now();
-    if (now - keepAliveRetryAt < 3000) return;
-    keepAliveRetryAt = now;
-    playKeepAliveElement();
     ensureKeepOsc();
   }
 
   function startKeepAlive() {
     keepAliveWanted = true;
     setPlaybackSession();
-    try {
-      if (!keepAliveAudio) {
-        keepAliveAudio = document.createElement("audio");
-        keepAliveAudio.loop = true;
-        keepAliveAudio.preload = "auto";
-        keepAliveAudio.volume = 1;
-        keepAliveAudio.muted = false;
-        keepAliveAudio.setAttribute("playsinline", "");
-        keepAliveAudio.setAttribute("webkit-playsinline", "");
-        keepAliveAudio.src = silentLoopUrl();
-        // Not display:none (some browsers deprioritise hidden media);
-        // a 1px invisible element is treated as real playback.
-        keepAliveAudio.style.cssText =
-          "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;bottom:0;";
-        ["pause", "ended", "stalled", "error"].forEach(function (ev) {
-          keepAliveAudio.addEventListener(ev, restartKeepAliveSoon);
-        });
-        document.body.appendChild(keepAliveAudio);
-      }
-      playKeepAliveElement();
-    } catch (e) {}
     ensureKeepOsc();
     if ("mediaSession" in navigator) {
       try {
@@ -2040,13 +1987,12 @@
           // Lock-screen play button: re-assert everything.
           startKeepAlive();
           if (actx && actx.state !== "running") {
-            var p = actx.resume();
-            if (p && p.catch) p.catch(function () {});
+            resumeAudio().then(function () { updateUnlock(); });
           }
           if (state === "armed") scheduleAlarmAudio();
           else if (state === "ringing" && Date.now() - lastPlayLoopAt > 800) {
             playLoop(true);
-            scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
+            scheduleVoiceMessages(VOICE_INTRO_DELAY_MS, true);
           }
         });
         navigator.mediaSession.setActionHandler("pause", function () {
@@ -2067,7 +2013,6 @@
   function stopKeepAlive() {
     keepAliveWanted = false;
     stopKeepOsc();
-    if (keepAliveAudio) { try { keepAliveAudio.pause(); } catch (e) {} }
     if ("mediaSession" in navigator) {
       try { navigator.mediaSession.playbackState = "none"; } catch (e) {}
     }
@@ -2161,9 +2106,18 @@
     loopTimer = setTimeout(autoStop, delay * 1000 + RING_LIMIT_MS);
   }
 
+  var unlockNotRunningSince = null;
   function updateUnlock() {
-    var locked = (state === "armed" || state === "ringing") &&
+    var notRunning = (state === "armed" || state === "ringing") &&
       (!actx || actx.state !== "running");
+    if (!notRunning) unlockNotRunningSince = null;
+    else if (unlockNotRunningSince === null) unlockNotRunningSince = Date.now();
+    // While armed, give the auto-resume watchdog a couple of seconds
+    // to recover by itself before asking for a tap; the button used
+    // to appear the instant the alarm was set and then never leave.
+    // While ringing, ask immediately.
+    var locked = notRunning && (state === "ringing" ||
+      Date.now() - unlockNotRunningSince > 2500);
     unlockBtn.classList.toggle("show", locked);
     unlockBtn.textContent = state === "ringing"
       ? "タップして蛍の光を流す" : "タップして音を有効にする";
@@ -2222,9 +2176,9 @@
     if (!ensureAudio()) return;
     startKeepAlive();
     function after() {
-      if (state === "ringing") {
+      if (state === "ringing" && actx && actx.state === "running") {
         playLoop();
-        scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
+        scheduleVoiceMessages(VOICE_INTRO_DELAY_MS, true);
       } else if (state === "armed") scheduleAlarmAudio();
       updateUnlock();
     }
@@ -2300,6 +2254,7 @@
   ];
   var speechUtterances = [], speechResumeTimer = null, speechRestoreTimer = null;
   var speechPrimed = false;
+  var primerActiveUntil = 0;  // don't cancel the primer while it speaks
   var lastSpeechGender = null, speechGenderStreak = 0;
 
   /* Male / female voice switching: speechSynthesis voices carry no
@@ -2404,7 +2359,10 @@
     voiceToken++;
     clearSpeechTimers();
     speechUtterances = [];
-    if ("speechSynthesis" in window) {
+    // Arming right after priming calls this via stopVoiceMessages();
+    // cancelling here would kill the primer before it registers the
+    // user gesture, so let a just-started primer finish.
+    if ("speechSynthesis" in window && Date.now() >= primerActiveUntil) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
     setDuck(1);
@@ -2420,6 +2378,11 @@
       voiceHint.textContent = "この端末では読み上げが使えませんでした";
       return false;
     }
+    var wasBusy = false;
+    try {
+      wasBusy = window.speechSynthesis.speaking ||
+        window.speechSynthesis.pending;
+    } catch (e) {}
     cancelSpeech();
     var token = voiceToken;
     var utter = new SpeechSynthesisUtterance(text);
@@ -2448,33 +2411,58 @@
         ? "（" + (picked.gender === "male" ? "男性" : "女性") + "の声）"
         : picked && picked.gender === "female"
           ? "（この端末では女性の声のみ）" : "");
-    try { window.speechSynthesis.resume(); } catch (e) {}
-    window.speechSynthesis.speak(utter);
-    // Some browsers pause long utterances or never fire onend:
-    // nudge resume periodically and restore the song volume anyway.
-    speechResumeTimer = setInterval(function () {
-      try {
-        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-      } catch (e) {}
-    }, 4000);
-    speechRestoreTimer = setTimeout(done,
-      Math.min(25000, 3000 + text.length * 180));
+    function doSpeak() {
+      if (token !== voiceToken) return;
+      try { window.speechSynthesis.resume(); } catch (e) {}
+      window.speechSynthesis.speak(utter);
+      // Some browsers pause long utterances or never fire onend:
+      // nudge resume periodically and restore the song volume anyway.
+      speechResumeTimer = setInterval(function () {
+        try {
+          if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        } catch (e) {}
+      }, 4000);
+      speechRestoreTimer = setTimeout(done,
+        Math.min(25000, 3000 + text.length * 180));
+    }
+    // iOS silently drops an utterance that is spoken in the same
+    // tick as a cancel() that actually cancelled something (for
+    // example the silent primer utterance still sitting in the
+    // queue). That left the voice messages mute for the whole ring
+    // even though they were on. Give the cancel a beat to land.
+    if (wasBusy) setTimeout(doSpeak, 180);
+    else doSpeak();
     return true;
   }
 
   // First speak of a session needs a user gesture on iOS; do a silent
-  // one while arming so later timer-driven calls are allowed.
+  // one while arming so later timer-driven calls are allowed. It is
+  // called BEFORE the alarm is armed (see the button handlers): the
+  // utterance briefly takes the audio session, and arming after it
+  // lets the context start -- or the watchdog resume it -- once the
+  // primer has finished, instead of the primer interrupting a
+  // context that had just started. If the primer utterance ever
+  // gets stuck in the queue it would block every later call, so it
+  // is cancelled if it has not finished within a couple of seconds.
   function primeSpeech() {
     if (speechPrimed || !voiceEnabled) return;
     if (!("speechSynthesis" in window)) return;
     speechPrimed = true;
+    primerActiveUntil = Date.now() + 1500;
     try {
       var utter = new SpeechSynthesisUtterance("あ");
       utter.lang = "ja-JP";
       utter.volume = 0;
       utter.rate = 2;
+      var settled = false;
+      utter.onend = utter.onerror = function () { settled = true; };
       speechUtterances.push(utter);
       window.speechSynthesis.speak(utter);
+      setTimeout(function () {
+        if (!settled) {
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+      }, 2500);
     } catch (e) {}
   }
   if ("speechSynthesis" in window && window.speechSynthesis.addEventListener) {
@@ -2486,8 +2474,9 @@
   // Schedules the next spoken line. The first line of a ring is
   // always the fixed opening line; after that, random name calls
   // follow every 30 seconds (start to start) while names exist.
-  function scheduleVoiceMessages(delayMs) {
-    if (voiceTimer) return;
+  function scheduleVoiceMessages(delayMs, force) {
+    if (voiceTimer && !force) return;
+    if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; }
     if (!voiceEnabled || state !== "ringing") return;
     if (voiceIntroDone && !voiceNames.length) return;
     voiceTimer = setTimeout(function () {
@@ -2778,8 +2767,8 @@
     extendCount = 0;   // a fresh setting starts the extension count over
     var t = nextOccurrence(alarmTime.value);
     var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
+    primeSpeech();   // before arming: see primeSpeech()
     arm(t, day + " " + alarmTime.value);
-    primeSpeech();   // after arming: priming first could interrupt the context
   });
 
   testChip.addEventListener("click", function () {
@@ -2787,8 +2776,8 @@
     var t = new Date(Date.now() + 60 * 1000);
     alarmTime.value = pad(t.getHours()) + ":" + pad(t.getMinutes());
     syncChips();
-    arm(t, "1分後（" + pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds()) + "）");
     primeSpeech();
+    arm(t, "1分後（" + pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds()) + "）");
   });
 
   cancelBtn.addEventListener("click", function () { disarm("設定を解除しました"); });
@@ -2808,8 +2797,8 @@
         : extendPhrase(extendCount) + "（" + extendCount + "回目の延長）" +
           label + "後の" + when + "にまた流れます";
       stopAudio();
-      arm(t, label + "延長", { message: message });
       primeSpeech();
+      arm(t, label + "延長", { message: message });
     });
   });
   snoozeDismiss.addEventListener("click", function () {
@@ -3015,8 +3004,7 @@
     // Re-assert the keep-alive session if iOS paused it, and make
     // sure voice calls are scheduled while ringing (e.g. after the
     // phone was unlocked mid-ring).
-    if ((state === "armed" || state === "ringing") && keepAliveWanted &&
-        keepAliveAudio && keepAliveAudio.paused) {
+    if ((state === "armed" || state === "ringing") && keepAliveWanted) {
       restartKeepAliveSoon();
     }
     if (state === "ringing" && voiceEnabled &&
@@ -3025,13 +3013,17 @@
         "speechSynthesis" in window && !window.speechSynthesis.speaking) {
       scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
     }
-    // Auto-resume watchdog: if iOS interrupted the context after it had
-    // been running (speech primer, keep-alive element, a system sound),
-    // keep trying to resume it ourselves so the song starts on time
-    // with no tap, screen on or not. A context that never ran (fresh
-    // page load) still needs the unlock button's tap.
+    // Auto-resume watchdog: if iOS interrupted the context (speech
+    // primer, a system sound, locking), keep trying to resume it
+    // ourselves so the song starts on time with no tap. This must
+    // not wait for the context to have run once before: priming
+    // speech right at arm time can interrupt it before it ever
+    // reaches "running", and gating on that left the unlock button
+    // on screen for the whole countdown with no way to clear it.
+    // On a fresh page load resume simply fails until the first tap,
+    // which is what the unlock button is for.
     if ((state === "armed" || state === "ringing") && actx &&
-        actx.state !== "running" && audioWasRunning &&
+        actx.state !== "running" &&
         now.getTime() - lastAutoResumeAt > 900) {
       lastAutoResumeAt = now.getTime();
       resumeAudio().then(function (ok) {
@@ -3040,7 +3032,7 @@
         else if (state === "ringing" && Date.now() - lastPlayLoopAt > 800) {
           playLoop(true);
           scheduleVoiceMessages(Math.max(800,
-            VOICE_INTRO_DELAY_MS - (targetAt === null ? 0 : Date.now() - targetAt)));
+            VOICE_INTRO_DELAY_MS - (targetAt === null ? 0 : Date.now() - targetAt)), true);
         }
         updateUnlock();
       });
