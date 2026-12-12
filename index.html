@@ -138,7 +138,38 @@
   }
   .style-card:hover { border-color: rgba(255,217,122,.55); }
   .style-card[aria-checked="true"] { background: rgba(255,217,122,.18); border-color: #ffd97a; color: #ffe9a8; }
-  .style-divider { flex: 1 0 100%; margin-top: 8px; font-size: 12px; letter-spacing: .14em; color: #93a2bd; }
+  .style-card.random {
+    display: inline-flex; align-items: center; gap: 7px;
+    border-style: dashed; border-color: rgba(255,217,122,.55); color: #ffe9a8;
+  }
+  .style-card.random svg { width: 16px; height: 16px; flex: none; }
+  .style-card.random[aria-checked="true"] { border-style: solid; }
+  .style-hint {
+    display: none; margin: 10px 0 0; font-size: 13px; letter-spacing: .06em; color: #ffd97a;
+  }
+  .style-hint.show { display: block; }
+  .choir-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    margin-top: 20px; padding: 14px 16px; border-radius: 16px;
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12);
+  }
+  .choir-text { font-size: 15px; font-weight: 700; letter-spacing: .06em; color: #e8e0c8; }
+  .choir-text small {
+    display: block; margin-top: 3px; font-size: 12.5px; font-weight: 400;
+    letter-spacing: .03em; color: #93a2bd; line-height: 1.55;
+  }
+  .choir-switch {
+    font: inherit; flex: none; width: 62px; height: 36px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.07);
+    position: relative; cursor: pointer; padding: 0;
+  }
+  .choir-switch .knob {
+    position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%;
+    background: #a8b3c7; transition: left .22s ease, background .22s ease;
+  }
+  .choir-switch[aria-checked="true"] { background: rgba(255,217,122,.28); border-color: #ffd97a; }
+  .choir-switch[aria-checked="true"] .knob { left: 29px; background: #ffd97a; }
+  .choir-switch:focus-visible { outline: 2px solid #ffd97a; outline-offset: 2px; }
 
   .remaining {
     margin-top: 20px; padding: 16px 18px; border-radius: 16px;
@@ -242,6 +273,8 @@
   }
   body.ringing .snooze-box, body.snooze-offer .snooze-box { display: block; }
   .snooze-title { margin: 0 0 12px; font-size: 15px; font-weight: 700; letter-spacing: .06em; color: #ffe9a8; }
+  .extend-count { display: none; margin: -4px 0 12px; font-size: 13.5px; letter-spacing: .04em; color: #f0d9a0; }
+  .extend-count.show { display: block; }
   .snooze-title .when-stopped { display: none; }
   body.snooze-offer .snooze-title .when-stopped { display: inline; }
   body.snooze-offer .snooze-title .when-ringing { display: none; }
@@ -288,7 +321,7 @@
 
   <section class="panel" aria-label="アラーム設定">
     <h2>蛍の光を流す時刻</h2>
-    <p class="lead">時刻を決めて「この時刻に設定する」を押すだけ。あとは画面を閉じていても、その時刻に「蛍の光」が流れます。止めなくても5分で自動で止まり、止めるときにスヌーズも選べます。</p>
+    <p class="lead">時刻を決めて「この時刻に設定する」を押すだけ。あとは画面を閉じていても、その時刻に「蛍の光」が流れます。止めなくても5分で自動で止まり、止めるときに延長も選べます。曲調はランダムにもできて、合唱を重ねることもできます。</p>
 
     <div class="time-row">
       <label for="alarmTime">設定時刻</label>
@@ -306,6 +339,10 @@
 
     <p class="style-label" id="styleLabel">曲調</p>
     <div class="styles" id="styles" role="radiogroup" aria-labelledby="styleLabel">
+      <button type="button" class="style-card random" role="radio" aria-checked="false" data-style="random" data-name="ランダム">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>
+        ランダム
+      </button>
       <button type="button" class="style-card" role="radio" aria-checked="true" data-style="orchestra" data-name="オーケストラ">
         オーケストラ
       </button>
@@ -333,19 +370,21 @@
       <button type="button" class="style-card" role="radio" aria-checked="false" data-style="acidjazz" data-name="アシッドジャズ">
         アシッドジャズ
       </button>
-      <span class="style-divider">ここから追加候補（オーディション用）</span>
-      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="bossanova" data-name="ボサノヴァ">
-        ボサノヴァ
-      </button>
-      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="bigband" data-name="ビッグバンド">
-        ビッグバンド
-      </button>
       <button type="button" class="style-card" role="radio" aria-checked="false" data-style="gospel" data-name="ゴスペル">
         ゴスペル
       </button>
-      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="march" data-name="吹奏楽マーチ">
-        吹奏楽マーチ
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="bossanova" data-name="ボサノヴァ">
+        ボサノヴァ
       </button>
+    </div>
+    <p class="style-hint" id="randomHint">ランダム：鳴るまで、どの曲調かはお楽しみです。</p>
+
+    <div class="choir-row">
+      <span class="choir-text">合唱
+        <small id="choirDesc">歌詞なしの「あー」で、混声合唱が主旋律に重なります</small>
+      </span>
+      <button type="button" class="choir-switch" id="choirToggle" role="switch"
+              aria-checked="false" aria-label="合唱" aria-describedby="choirDesc"><span class="knob"></span></button>
     </div>
 
     <button type="button" class="unlock-btn" id="unlockBtn">タップして音を有効にする</button>
@@ -381,13 +420,14 @@
     </div>
 
     <div class="snooze-box" id="snoozeBox">
-      <p class="snooze-title"><span class="when-ringing">止めて、もう一度鳴らす（スヌーズ）</span><span class="when-stopped">もう一度鳴らすなら（スヌーズ）</span></p>
-      <div class="snooze-btns" role="group" aria-label="スヌーズ">
-        <button type="button" class="snooze-btn" data-minutes="5">5分後</button>
-        <button type="button" class="snooze-btn" data-minutes="10">10分後</button>
-        <button type="button" class="snooze-btn" data-minutes="15">15分後</button>
-        <button type="button" class="snooze-btn" data-minutes="30">30分後</button>
-        <button type="button" class="snooze-btn" data-minutes="60">1時間後</button>
+      <p class="snooze-title"><span class="when-ringing">止めて、延長する</span><span class="when-stopped">延長するなら</span></p>
+      <p class="extend-count" id="extendCountText"></p>
+      <div class="snooze-btns" role="group" aria-label="延長">
+        <button type="button" class="snooze-btn" data-minutes="5">5分延長</button>
+        <button type="button" class="snooze-btn" data-minutes="10">10分延長</button>
+        <button type="button" class="snooze-btn" data-minutes="15">15分延長</button>
+        <button type="button" class="snooze-btn" data-minutes="30">30分延長</button>
+        <button type="button" class="snooze-btn" data-minutes="60">1時間延長</button>
         <button type="button" class="snooze-dismiss" id="snoozeDismiss">いらない</button>
       </div>
     </div>
@@ -406,7 +446,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新9）</span>
+    <span class="version">2026-12-12版（更新11）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -423,8 +463,9 @@
   var armBtn = $("armBtn"), cancelBtn = $("cancelBtn"), previewBtn = $("previewBtn"),
       previewLabel = $("previewLabel"), stopBtn = $("stopBtn"), testChip = $("testChip");
   var volume = $("volume"), volumeOut = $("volumeOut");
-  var stylesEl = $("styles");
+  var stylesEl = $("styles"), randomHint = $("randomHint"), choirToggle = $("choirToggle");
   var unlockBtn = $("unlockBtn"), snoozeDismiss = $("snoozeDismiss");
+  var extendCountText = $("extendCountText");
 
   var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -433,9 +474,11 @@
   var state = "idle";            // idle | armed | ringing
   var targetAt = null;           // ms timestamp of the alarm
   var previewing = false;
-  var styleId = "orchestra";     // orchestra | pops | reggae | hiphop | citypop |
-                                 // piano | disco | soul | acidjazz |
-                                 // bossanova | bigband | gospel | march
+  var styleId = "orchestra";     // one of the 11 arrangements, or "random"
+  var resolvedStyle = "orchestra"; // the arrangement "random" currently means
+  var lastRandom = null;         // last random pick (never repeated back to back)
+  var choirOn = false;           // wordless "ah" choir layered on the melody
+  var extendCount = 0;           // extensions since the current setting was made
   var scheduledFor = null;       // targetAt value whose audio is pre-scheduled
   var scheduledCtxAt = null;     // AudioContext time the pre-scheduled song starts
   var keepAliveAudio = null;
@@ -481,25 +524,45 @@
   var SONG_BEATS = MELODY.reduce(function (s, n) { return s + n[1]; }, 0);
 
   // beat: seconds per quarter note / reverb: hall wet level per arrangement
+  // trim: perceived-loudness compensation applied by normalizeBuffer().
+  // Beat-driven arrangements feel louder than their measured level, so
+  // they are aimed a little lower; soft ones (piano, bossa nova) a
+  // little higher, so every arrangement lands at about the same volume.
   var STYLES = {
-    orchestra:   { beat: 0.68, reverb: 0.42 },
-    pops:        { beat: 0.50, reverb: 0.18 },
-    reggae:      { beat: 0.62, reverb: 0.26 },
-    hiphop:      { beat: 0.66, reverb: 0.16 },
-    citypop:     { beat: 0.54, reverb: 0.22 },
-    piano:       { beat: 0.60, reverb: 0.34 },
-    disco:       { beat: 0.50, reverb: 0.20 },
-    soul:        { beat: 0.60, reverb: 0.30 },
-    acidjazz:    { beat: 0.52, reverb: 0.20 },
-    bossanova:   { beat: 0.56, reverb: 0.24 },
-    bigband:     { beat: 0.50, reverb: 0.26 },
-    gospel:      { beat: 0.60, reverb: 0.32 },
-    march:       { beat: 0.52, reverb: 0.24 }
+    orchestra:   { beat: 0.68, reverb: 0.42, trim: 1.00 },
+    pops:        { beat: 0.50, reverb: 0.18, trim: 0.90 },
+    reggae:      { beat: 0.62, reverb: 0.26, trim: 0.92 },
+    hiphop:      { beat: 0.66, reverb: 0.16, trim: 0.88 },
+    citypop:     { beat: 0.54, reverb: 0.22, trim: 0.90 },
+    piano:       { beat: 0.60, reverb: 0.34, trim: 1.03 },
+    disco:       { beat: 0.50, reverb: 0.20, trim: 0.87 },
+    soul:        { beat: 0.60, reverb: 0.30, trim: 0.94 },
+    acidjazz:    { beat: 0.52, reverb: 0.20, trim: 0.90 },
+    gospel:      { beat: 0.60, reverb: 0.32, trim: 0.93 },
+    bossanova:   { beat: 0.56, reverb: 0.24, trim: 1.02 }
+  };
+  var STYLE_NAMES = {
+    orchestra: "オーケストラ", pops: "ポップス", reggae: "レゲエ",
+    hiphop: "ヒップホップ", citypop: "シティポップ", piano: "ピアノ",
+    disco: "ディスコ", soul: "ソウル", acidjazz: "アシッドジャズ",
+    gospel: "ゴスペル", bossanova: "ボサノヴァ"
   };
   var BAND_STYLES = ["pops", "reggae", "hiphop", "citypop",
-                     "disco", "soul", "acidjazz",
-                     "bossanova", "bigband", "gospel", "march"];
-  function songSeconds() { return SONG_BEATS * STYLES[styleId].beat; }
+                     "disco", "soul", "acidjazz", "gospel", "bossanova"];
+
+  // The arrangement that will actually sound: for "random" it is the
+  // pick made when arming / previewing, kept secret until it rings.
+  function effectiveStyle() {
+    if (styleId !== "random") return styleId;
+    return STYLES[resolvedStyle] ? resolvedStyle : "orchestra";
+  }
+  function pickRandomStyle() {
+    var pool = Object.keys(STYLES).filter(function (id) { return id !== lastRandom; });
+    resolvedStyle = pool[Math.floor(Math.random() * pool.length)];
+    lastRandom = resolvedStyle;
+    warmUp(resolvedStyle);   // render now so the surprise starts on time
+    return resolvedStyle;
+  }
 
   // chord tones (pad voicing) for each bass root: F / C / Bb
   var CHORD_TONES = {
@@ -601,7 +664,7 @@
         delay.connect(verbOut);
       });
     }
-    return { ctx: ctx, bus: bus, wet: wet, track: false };
+    return { ctx: ctx, bus: bus, wet: wet, out: out, track: false };
   }
 
   function freq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
@@ -892,13 +955,48 @@
 
   // diatonic third below each melody note (F major): the harmony line
   var HARMONY_THIRD = { 60: 57, 62: 58, 65: 62, 67: 64, 69: 65, 72: 69, 74: 70 };
+  // diatonic sixth below each melody note: the tenor line
+  var HARMONY_SIXTH = { 60: 52, 62: 53, 65: 57, 67: 59, 69: 60, 72: 64, 74: 65 };
+
+  // One choir section singing a wordless "ah": detuned sawtooth voices
+  // through a bank of formant bandpass filters (the resonances that
+  // make a vowel sound like a vowel), slow swell in, legato release.
+  function choirNote(env, midi, startAt, durSec, peak, vibGain) {
+    var voice = newVoice(env), g = voice.gain;
+    var attack = Math.min(0.16, durSec * 0.35);
+    g.gain.setValueAtTime(0, startAt);
+    g.gain.linearRampToValueAtTime(peak * 0.72, startAt + attack);
+    g.gain.linearRampToValueAtTime(peak, startAt + Math.max(attack + 0.05, durSec * 0.65));
+    g.gain.linearRampToValueAtTime(peak * 0.85, startAt + durSec);
+    g.gain.linearRampToValueAtTime(0.0001, startAt + durSec + 0.3);
+    // "ah" formants, shifted a little with the section's pitch range
+    var scale = midi < 55 ? 0.9 : midi >= 72 ? 1.06 : 1;
+    var formants = [[730, 3.5, 1], [1090, 4.5, 0.55], [2440, 6, 0.2]].map(function (f) {
+      var filter = env.ctx.createBiquadFilter();
+      filter.type = "bandpass"; filter.frequency.value = f[0] * scale; filter.Q.value = f[1];
+      var fg = env.ctx.createGain(); fg.gain.value = f[2];
+      filter.connect(fg); fg.connect(g);
+      voice.extra.push(filter, fg);
+      return filter;
+    });
+    [-6, 6].forEach(function (cents) {
+      var o = env.ctx.createOscillator();
+      o.type = "sawtooth"; o.frequency.value = freq(midi); o.detune.value = cents;
+      if (vibGain) vibGain.connect(o.detune);
+      var og = env.ctx.createGain(); og.gain.value = 0.5;
+      o.connect(og);
+      formants.forEach(function (filter) { og.connect(filter); });
+      o.start(startAt); o.stop(startAt + durSec + 0.4);
+      addOsc(env, voice, o, og);
+    });
+  }
 
   /* Orchestra arrangement, built in phrases rather than one flat texture:
      A (beats 0-16)  strings + flute melody, harp arpeggios, pizzicato bass
      B (17-32)       + clarinet harmony a third below, horns, busier bass
      C (33-48)       tutti climax: brass, celesta sparkle, string shimmer
      D (49-65)       thinning back, harp glissando into the final chord   */
-  function playSongInto(env, style, t0) {
+  function playSongInto(env, style, t0, choir) {
     var beatSec = STYLES[style].beat;
     function at(beat) { return t0 + beat * beatSec; }
 
@@ -907,7 +1005,7 @@
     MELODY.forEach(function (n) {
       var start = at(beat), dur = n[1] * beatSec;
       if (beat % 1 === 0.5) {
-        if (style === "acidjazz" || style === "bigband") start += beatSec * 0.09;
+        if (style === "acidjazz") start += beatSec * 0.09;
         else if (style === "soul" || style === "bossanova" || style === "gospel") start += beatSec * 0.05;
       }
       if (style === "orchestra") {
@@ -1009,17 +1107,6 @@
         if (n[1] >= 1.5 && beat < 61 && HARMONY_THIRD[n[0]]) {
           pluck(env, HARMONY_THIRD[n[0]], start + 0.01, 0.1, 1.4, GUITAR_HARM);
         }
-      } else if (style === "bigband") {
-        // trumpet section lead, sax harmony a third below
-        var bbvib = makeVibrato(env, start, dur + 0.15, 6);
-        sustain(env, n[0], start, dur * 0.94, 0.15,
-          { detunes: [-4, 4], cutoff: 2300, attack: 0.03, release: 0.14, vibratoGain: bbvib });
-        sustain(env, n[0] + 12, start, dur * 0.94, 0.03,
-          { type: "sine", detunes: [0], attack: 0.03, release: 0.14, vibratoGain: bbvib });
-        if (n[1] >= 1 && beat < 61 && HARMONY_THIRD[n[0]]) {
-          sustain(env, HARMONY_THIRD[n[0]], start, dur * 0.94, 0.045,
-            { detunes: [0], cutoff: 1600, attack: 0.04, release: 0.14 });
-        }
       } else if (style === "gospel") {
         // Hammond lead wrapped around a piano doubling, choir harmony
         var gvib = makeVibrato(env, start, dur + 0.25, 8);
@@ -1031,18 +1118,6 @@
         if (n[1] >= 1 && beat < 61 && HARMONY_THIRD[n[0]]) {
           sustain(env, HARMONY_THIRD[n[0]], start, dur * 0.96, 0.04,
             { type: "triangle", detunes: [0], attack: 0.06, release: 0.22 });
-        }
-      } else if (style === "march") {
-        // trumpets and clarinets in unison, flutes an octave up
-        sustain(env, n[0], start, dur * 0.94, 0.14,
-          { detunes: [-3, 3], cutoff: 2400, attack: 0.025, release: 0.12 });
-        sustain(env, n[0], start, dur * 0.94, 0.05,
-          { type: "triangle", detunes: [0], attack: 0.03, release: 0.12 });
-        sustain(env, n[0] + 12, start, dur * 0.94, 0.038,
-          { type: "sine", detunes: [0], attack: 0.025, release: 0.12 });
-        if (n[1] >= 1 && beat < 61 && HARMONY_THIRD[n[0]]) {
-          sustain(env, HARMONY_THIRD[n[0]], start, dur * 0.94, 0.04,
-            { type: "triangle", detunes: [0], attack: 0.03, release: 0.12 });
         }
       } else if (style === "piano") {
         // concert-pianist right hand: the tune in octaves, a harmony a
@@ -1061,6 +1136,22 @@
           pianoNote(env, HARMONY_THIRD[n[0]], start + 0.012, pPeak * 0.26, pSus * 0.9, 6);
           pianoNote(env, HARMONY_THIRD[n[0]] + 12, start + 0.02, pPeak * 0.13, pSus * 0.7, 5);
         }
+      }
+      if (choir) {
+        // mixed choir on the tune: soprano melody, alto a third below,
+        // tenor a sixth below, bass an octave below -- all "ah"
+        var cDyn = beat === 0 ? 0.7 : 1;              // soft pickup
+        var cDur = dur * 1.02;
+        var cVib = makeVibrato(env, start, cDur + 0.3, 11);
+        var harm = n[1] < 1 ? 0.7 : 1;               // ease off on short notes
+        choirNote(env, n[0], start, cDur, 0.075 * cDyn, cVib);
+        if (HARMONY_THIRD[n[0]]) {
+          choirNote(env, HARMONY_THIRD[n[0]], start, cDur, 0.055 * cDyn * harm, cVib);
+        }
+        if (HARMONY_SIXTH[n[0]]) {
+          choirNote(env, HARMONY_SIXTH[n[0]], start, cDur, 0.05 * cDyn * harm, cVib);
+        }
+        choirNote(env, n[0] - 12, start, cDur, 0.055 * cDyn, cVib);
       }
       beat += n[1];
     });
@@ -1266,14 +1357,6 @@
                 { type: "triangle", detunes: [0], attack: 0.3, release: 0.4 });
             });
           }
-        } else if (style === "bigband") {
-          // sax section pad
-          seg.tones.forEach(function (m) {
-            sustain(env, m, start, dur, 0.017,
-              { detunes: [-4, 4], cutoff: 1150, attack: 0.25, release: 0.35, swell: true });
-            sustain(env, m + 12, start, dur, 0.007,
-              { type: "sine", detunes: [0], attack: 0.3, release: 0.35 });
-          });
         } else if (style === "gospel") {
           // Hammond pad plus a rolled piano chord at the bar line
           seg.tones.forEach(function (m, i) {
@@ -1282,14 +1365,6 @@
             pluck(env, m + 12, start + i * 0.014, 0.042, 2.6, PIANO_HARM);
           });
           pluck(env, seventhOf(seg), start + 0.05, 0.026, 2.2, PIANO_HARM);
-        } else if (style === "march") {
-          // low brass holding the harmony
-          seg.tones.forEach(function (m) {
-            sustain(env, m, start, dur, 0.02,
-              { detunes: [0], cutoff: 900, attack: 0.12, release: 0.3 });
-          });
-          sustain(env, seg.root + 12, start, dur, 0.014,
-            { detunes: [0], cutoff: 750, attack: 0.12, release: 0.3 });
         }
       });
 
@@ -1432,30 +1507,6 @@
             });
             pluck(env, seventhOf(seg2), t + 0.04, 0.022, 1.0, GUITAR_HARM);
           }
-        } else if (style === "bigband") {
-          var bSwing = Math.round(pos * 4) % 2 === 1 ? beatSec * 0.1 : 0;
-          if (isBeat) hat(env, t, 0.03, false);                  // ride pattern
-          else if (isEighth) hat(env, t + bSwing, 0.02, false);
-          if (bb === 1 || bb === 3) hat(env, t, 0.04, false);    // hi-hat chick
-          if (bb === 0 || bb === 2) kick(env, t, 0.2);           // feathered
-          if ((bb === 1.5 && bar % 2 === 1) || bb === 3.5) snare(env, t + bSwing, 0.09);
-          if (phraseStart) crash(env, t, 0.06);
-          if (isBeat) {                                          // walking bass
-            bassNote(env, seg2.root - 12 + [0, 7, 12, 10][bb],
-                     t, beatSec * 0.88, 0.135, { cutoff: 500 });
-          }
-          if (bb === 1.5 || (bb === 3 && bar % 2 === 0)) {       // piano comping
-            seg2.tones.forEach(function (m, i) {
-              pluck(env, m + 12, t + bSwing + i * 0.01, 0.036, 1.1, PIANO_HARM);
-            });
-            pluck(env, seventhOf(seg2), t + bSwing + 0.035, 0.022, 1.0, PIANO_HARM);
-          }
-          if (phraseStart || (bb === 3.5 && bar % 4 === 3)) {    // brass stab
-            seg2.tones.forEach(function (m) {
-              sustain(env, m + 12, t, 0.2, 0.032,
-                { detunes: [0], cutoff: 2100, drive: 3, attack: 0.015, release: 0.1 });
-            });
-          }
         } else if (style === "gospel") {
           hat(env, t, isBeat ? 0.022 : 0.013, bb === 3.5);       // tambourine 16ths
           if (bb === 0 || bb === 2.5) kick(env, t, 0.46);
@@ -1475,30 +1526,6 @@
                 { type: "triangle", detunes: [0], attack: 0.4, release: 0.4, swell: true });
             });
           }
-        } else if (style === "march") {
-          // snare rudiment in 16ths, accented on the beats
-          noiseHit(env, t, 0.07, isBeat ? 0.09 : bb % 1 === 0.5 ? 0.05 : 0.032,
-                   "bandpass", 1900);
-          if (bb === 0 || bb === 2) kick(env, t, 0.5);           // bass drum
-          if (bb === 1 || bb === 3) {
-            noiseHit(env, t, 0.18, 0.045, "highpass", 6000);     // cymbal tap
-          }
-          if (phraseStart) crash(env, t, 0.09);
-          if (bb === 0) bassNote(env, seg2.root - 12, t, beatSec * 0.9, 0.16, { cutoff: 420 });
-          if (bb === 2) bassNote(env, seg2.root - 5, t, beatSec * 0.9, 0.15, { cutoff: 420 });
-          if (bb === 1 || bb === 3) {                            // low-brass oom-pah chords
-            seg2.tones.forEach(function (m) {
-              sustain(env, m, t, 0.22, 0.03,
-                { detunes: [0], cutoff: 1200, attack: 0.02, release: 0.1 });
-              sustain(env, m + 12, t, 0.22, 0.014,
-                { type: "triangle", detunes: [0], attack: 0.02, release: 0.1 });
-            });
-          }
-          if (isEighth) {                                        // woodwind sparkle
-            var ww = [seg2.tones[0] + 24, seg2.tones[1] + 24,
-                      seg2.tones[2] + 24, seg2.tones[1] + 24];
-            pluck(env, ww[Math.round(bb * 2) % 4], t, 0.016, 0.9, HARP_HARM);
-          }
         }
       }
     }
@@ -1513,40 +1540,83 @@
     }
   }
 
-  // Render (or fetch from cache) the buffer for one arrangement.
-  // At most two buffers are kept: each is ~4 MB of PCM.
-  function renderBuffer(style) {
-    if (bufferCache[style]) return Promise.resolve(bufferCache[style]);
-    if (renderPromises[style]) return renderPromises[style];
+  // Level every arrangement to the same perceived loudness. The
+  // rendered pass is measured (integrated RMS blended with the 90th
+  // percentile of 100 ms window RMS, so dense beats and decaying
+  // piano both count fairly), scaled to a common target with the
+  // per-arrangement trim above, and soft-limited so peaks never clip.
+  // The choir variant is measured with the choir in the mix, so
+  // switching it on does not change the overall volume.
+  var LOUDNESS_TARGET = 0.115;
+  function normalizeBuffer(buf, style, choir) {
+    var d = buf.getChannelData(0), rate = buf.sampleRate;
+    var from = Math.floor(rate * 0.05);
+    var to = Math.max(from + rate, d.length - Math.floor(rate * 1.2));
+    var win = Math.floor(rate * 0.1), wins = [], sum = 0, i, j;
+    for (i = from; i < to; i++) sum += d[i] * d[i];
+    for (j = from; j + win <= to; j += win) {
+      var wsum = 0;
+      for (i = j; i < j + win; i++) wsum += d[i] * d[i];
+      wins.push(Math.sqrt(wsum / win));
+    }
+    if (!wins.length) return;
+    wins.sort(function (a, b) { return a - b; });
+    var rms = Math.sqrt(sum / (to - from));
+    var p90 = wins[Math.floor(0.9 * (wins.length - 1))];
+    var loud = Math.sqrt(rms * p90);
+    if (!loud) return;
+    var target = LOUDNESS_TARGET * (STYLES[style].trim || 1) * (choir ? 0.97 : 1);
+    var gain = Math.max(0.25, Math.min(3.5, target / loud));
+    for (i = 0; i < d.length; i++) {
+      var x = d[i] * gain, ax = Math.abs(x);
+      if (ax > 0.85) x = (x < 0 ? -1 : 1) * (0.85 + 0.13 * Math.tanh((ax - 0.85) / 0.13));
+      d[i] = x;
+    }
+  }
+
+  // Render (or fetch from cache) the buffer for one arrangement, with
+  // or without the choir. At most two buffers are kept: each is
+  // ~4 MB of PCM.
+  function bufferKey(style, choir) { return choir ? style + "+choir" : style; }
+  function renderBuffer(style, choir) {
+    var key = bufferKey(style, choir);
+    if (bufferCache[key]) return Promise.resolve(bufferCache[key]);
+    if (renderPromises[key]) return renderPromises[key];
     var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!Offline) return Promise.reject(new Error("no OfflineAudioContext"));
     var rate = 22050;
     var ctx = new Offline(1, Math.ceil(passSeconds(style) * rate), rate);
     var env = makeEnv(ctx, ctx.destination, STYLES[style].reverb, true);
-    playSongInto(env, style, 0.05);
+    playSongInto(env, style, 0.05, choir);
     var promise = ctx.startRendering().then(function (buf) {
-      delete renderPromises[style];
-      bufferCache[style] = buf;
-      bufferCacheOrder.push(style);
+      delete renderPromises[key];
+      normalizeBuffer(buf, style, choir);
+      bufferCache[key] = buf;
+      bufferCacheOrder.push(key);
       while (bufferCacheOrder.length > 2) {
         delete bufferCache[bufferCacheOrder.shift()];
       }
       return buf;
     }, function (err) {
-      delete renderPromises[style];
+      delete renderPromises[key];
       throw err;
     });
-    renderPromises[style] = promise;
+    renderPromises[key] = promise;
     return promise;
   }
-  function warmUp(style) { renderBuffer(style).catch(function () {}); }
+  function warmUp(style) { renderBuffer(style, choirOn).catch(function () {}); }
 
   function getLiveEnv() {
+    var style = effectiveStyle();
     if (!liveEnv) {
-      liveEnv = makeEnv(actx, songGain, STYLES[styleId].reverb, false);
+      liveEnv = makeEnv(actx, songGain, STYLES[style].reverb, false);
       liveEnv.track = true;
     }
-    liveEnv.wet.gain.setTargetAtTime(STYLES[styleId].reverb, actx.currentTime, 0.05);
+    liveEnv.wet.gain.setTargetAtTime(STYLES[style].reverb, actx.currentTime, 0.05);
+    // approximate the buffer normalization for live synthesis
+    liveEnv.out.gain.setTargetAtTime(
+      0.9 * 1.1 * (STYLES[style].trim || 1) * (choirOn ? 0.92 : 1),
+      actx.currentTime, 0.05);
     return liveEnv;
   }
 
@@ -1625,21 +1695,23 @@
   }
 
   function playLoopLive() {
-    playSongInto(getLiveEnv(), styleId, actx.currentTime + 0.08);
+    var style = effectiveStyle();
+    playSongInto(getLiveEnv(), style, actx.currentTime + 0.08, choirOn);
     scheduleRingFade();
     loopTimer = setTimeout(function () {
       if (state === "ringing" && (ringEndsAt === null || Date.now() < ringEndsAt)) {
         stopAudio(); resetSongGain(); playLoopLive();
       }
-    }, passSeconds(styleId) * 1000);
+    }, passSeconds(style) * 1000);
   }
 
   function playLoop(noVibrate) {
     stopAudio();
     resetSongGain();
-    var token = playToken, style = styleId;
+    var token = playToken, style = effectiveStyle(), choir = choirOn;
     if (!noVibrate && navigator.vibrate) navigator.vibrate([220, 120, 220]);
-    if (bufferCache[style]) {
+    var cached = bufferCache[bufferKey(style, choir)];
+    if (cached) {
       if (!actx || actx.state !== "running") return;
       // join the song where it would have been had it started on time
       var offset = 0;
@@ -1647,7 +1719,7 @@
         var elapsed = (Date.now() - targetAt) / 1000;
         if (elapsed > 0) offset = elapsed % passSeconds(style);
       }
-      var src = startBuffer(bufferCache[style], actx.currentTime + 0.03, offset, true, null);
+      var src = startBuffer(cached, actx.currentTime + 0.03, offset, true, null);
       scheduleRingFade();
       stopSourceAtRingEnd(src);
       return;
@@ -1655,7 +1727,7 @@
     // Buffer not rendered yet: ring live right away (never wait on
     // synthesis), then swap to the single-source loop when it is ready.
     playLoopLive();
-    renderBuffer(style).then(function () {
+    renderBuffer(style, choir).then(function () {
       if (token === playToken && state === "ringing") playLoop(true);
     }).catch(function () {});
   }
@@ -1749,9 +1821,10 @@
         Math.abs((actx.currentTime + delay) - scheduledCtxAt) <= 2) return;
     stopAudio();
     resetSongGain();
-    var token = playToken, forTarget = targetAt, style = styleId;
-    if (bufferCache[style]) {
-      scheduleBufferAlarm(bufferCache[style], forTarget, style);
+    var token = playToken, forTarget = targetAt, style = effectiveStyle(), choir = choirOn;
+    var cached = bufferCache[bufferKey(style, choir)];
+    if (cached) {
+      scheduleBufferAlarm(cached, forTarget, style);
       return;
     }
     // Buffer not rendered yet: pre-schedule live passes immediately so
@@ -1759,7 +1832,7 @@
     // swap to the single looping source as soon as rendering finishes.
     scheduleAlarmLive();
     schedulePendingToken = token;
-    renderBuffer(style).then(function () {
+    renderBuffer(style, choir).then(function () {
       if (schedulePendingToken === token) schedulePendingToken = null;
       if (token !== playToken || state !== "armed" ||
           targetAt !== forTarget || previewing) return;
@@ -1774,10 +1847,10 @@
   // browsers without OfflineAudioContext). Voices self-disconnect.
   function scheduleAlarmLive() {
     var delay = Math.max(0, (targetAt - Date.now()) / 1000);
-    var env = getLiveEnv(), pass = passSeconds(styleId);
+    var env = getLiveEnv(), style = effectiveStyle(), pass = passSeconds(style);
     var passes = Math.ceil((RING_LIMIT_MS / 1000) / pass);
     for (var i = 0; i < passes; i++) {
-      playSongInto(env, styleId, actx.currentTime + 0.08 + delay + i * pass);
+      playSongInto(env, style, actx.currentTime + 0.08 + delay + i * pass, choirOn);
     }
     scheduledFor = targetAt;
     scheduledCtxAt = actx.currentTime + delay;
@@ -1810,6 +1883,8 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         hhmm: alarmTime.value, styleId: styleId, volume: +volume.value,
+        resolvedStyle: resolvedStyle, lastRandom: lastRandom, choirOn: choirOn,
+        extendCount: extendCount,
         armed: state !== "idle", targetAt: targetAt
       }));
     } catch (e) {}
@@ -1818,6 +1893,28 @@
   document.addEventListener("visibilitychange", function () { tick(); });
   window.addEventListener("pageshow", function () { tick(); });
   window.addEventListener("focus", function () { tick(); });
+
+  /* ---------- extension (formerly snooze) ---------- */
+  // The more you extend, the more the app complains.
+  function extendPhrase(count) {
+    if (count <= 1) return "延長しました";
+    if (count === 2) return "本当にいいんですか？";
+    if (count === 3) return "何回延長するんですか…";
+    if (count === 4) return "飲みすぎじゃないですか？";
+    if (count === 5) return "蛍もそろそろ寝たいそうです";
+    if (count === 6) return "お店の人も心配してますよ";
+    return "延長記録を更新中です。そろそろ帰りましょう";
+  }
+  var extendShown = -1;
+  function updateExtendDisplay() {
+    if (extendShown === extendCount) return;
+    extendShown = extendCount;
+    extendCountText.classList.toggle("show", extendCount > 0);
+    if (extendCount > 0) {
+      extendCountText.textContent = "これまでに" + extendCount + "回延長しています" +
+        (extendCount >= 2 ? "。" + extendPhrase(extendCount) : "");
+    }
+  }
 
   /* ---------- alarm logic ---------- */
   function nextOccurrence(hhmm) {
@@ -1845,9 +1942,20 @@
     opts = opts || {};
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
     stopPreview();
+    // "random" is decided now (so it can be pre-scheduled and survive
+    // a reopen), but stays secret until it rings. Restoring keeps the
+    // pick that was already made.
+    if (styleId === "random" && !opts.keepResolved) pickRandomStyle();
     targetAt = target.getTime();
     ringEndsAt = targetAt + RING_LIMIT_MS;
-    setState("armed", opts.message || (label + "に「蛍の光」が流れます"));
+    var message = opts.message;
+    if (!message) {
+      message = label + "に「蛍の光」が流れます" +
+        (styleId === "random" ? "（曲調はランダム）" : "（" + STYLE_NAMES[styleId] + "）");
+    } else if (styleId === "random" && message.indexOf("ランダム") === -1) {
+      message += "（曲調はランダム）";
+    }
+    setState("armed", message);
     startKeepAlive();
     scheduleAlarmAudio();
     updateUnlock();
@@ -1862,8 +1970,11 @@
     // the pre-scheduled pass is already sounding: don't restart it
     var alreadyPlaying = scheduledFor === targetAt && actx && actx.state === "running" &&
       elapsed < RING_LIMIT_MS;
-    setState("ringing", "お時間です — 蛍の光が流れています");
-    targetText.textContent = "蛍の光が流れています（止めなくても5分で止まります）";
+    setState("ringing", "お時間です — " + STYLE_NAMES[effectiveStyle()] +
+      "で蛍の光が流れています" +
+      (extendCount > 0 ? "（延長" + extendCount + "回目）" : ""));
+    targetText.textContent = STYLE_NAMES[effectiveStyle()] +
+      "で蛍の光が流れています（止めなくても5分で止まります）";
     if (ringEndsAt !== null) {
       leftText.innerHTML = "<small>自動停止まで</small>" + fmtLeft(ringEndsAt - now);
       if (ringStopTimer) clearTimeout(ringStopTimer);
@@ -1896,12 +2007,14 @@
 
   armBtn.addEventListener("click", function () {
     if (!alarmTime.value) { statusText.textContent = "時刻を選んでください"; alarmTime.focus(); return; }
+    extendCount = 0;   // a fresh setting starts the extension count over
     var t = nextOccurrence(alarmTime.value);
     var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
     arm(t, day + " " + alarmTime.value);
   });
 
   testChip.addEventListener("click", function () {
+    extendCount = 0;
     var t = new Date(Date.now() + 60 * 1000);
     alarmTime.value = pad(t.getHours()) + ":" + pad(t.getMinutes());
     syncChips();
@@ -1917,10 +2030,15 @@
     btn.addEventListener("click", function () {
       var mins = +btn.getAttribute("data-minutes");
       var t = new Date(Date.now() + mins * 60000);
-      var label = mins >= 60 ? "1時間後" : mins + "分後";
+      var label = mins >= 60 ? "1時間" : mins + "分";
+      var when = pad(t.getHours()) + ":" + pad(t.getMinutes());
+      extendCount++;
+      var message = extendCount === 1
+        ? label + "延長しました（1回目）。" + when + "にまた流れます"
+        : extendPhrase(extendCount) + "（" + extendCount + "回目の延長）" +
+          label + "後の" + when + "にまた流れます";
       stopAudio();
-      arm(t, label, { message: "スヌーズ：" + label + "（" +
-        pad(t.getHours()) + ":" + pad(t.getMinutes()) + "）にまた流れます" });
+      arm(t, label + "延長", { message: message });
     });
   });
   snoozeDismiss.addEventListener("click", function () {
@@ -1952,17 +2070,24 @@
     // previewing cancelled the pre-scheduled alarm source; put it back
     if (state === "armed") scheduleAlarmAudio(true);
   }
-  function startPreview() {
+  function startPreview(noRoll) {
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
+    if (styleId === "random" && !noRoll) {
+      pickRandomStyle();
+      statusText.textContent = "ランダム試聴：「" + STYLE_NAMES[resolvedStyle] + "」です";
+      saveSettings();
+    }
+    var style = effectiveStyle(), choir = choirOn;
     previewing = true;
     previewLabel.textContent = "試聴を止める";
     stopAudio(); resetSongGain();
-    if (bufferCache[styleId]) {
-      startBuffer(bufferCache[styleId], actx.currentTime + 0.03, 0, false, endPreview);
+    var cached = bufferCache[bufferKey(style, choir)];
+    if (cached) {
+      startBuffer(cached, actx.currentTime + 0.03, 0, false, endPreview);
     } else {
-      playSongInto(getLiveEnv(), styleId, actx.currentTime + 0.08);
-      loopTimer = setTimeout(endPreview, passSeconds(styleId) * 1000);
-      warmUp(styleId);
+      playSongInto(getLiveEnv(), style, actx.currentTime + 0.08, choir);
+      loopTimer = setTimeout(endPreview, passSeconds(style) * 1000);
+      warmUp(style);
     }
   }
   previewBtn.addEventListener("click", function () {
@@ -2027,26 +2152,67 @@
   /* ---------- style selection ---------- */
   function applyStyle(id) {
     if (id === "strings") id = "orchestra";   // merged into orchestra
-    if (!STYLES[id]) id = "orchestra";
+    if (id !== "random" && !STYLES[id]) id = "orchestra";  // incl. retired styles
     styleId = id;
     Array.prototype.forEach.call(stylesEl.querySelectorAll(".style-card"), function (c) {
       c.setAttribute("aria-checked", c.getAttribute("data-style") === id ? "true" : "false");
     });
+    randomHint.classList.toggle("show", id === "random");
   }
   stylesEl.addEventListener("click", function (e) {
     var card = e.target.closest ? e.target.closest(".style-card") : null;
-    if (!card || card.getAttribute("data-style") === styleId) return;
-    applyStyle(card.getAttribute("data-style"));
-    saveSettings();
-    warmUp(styleId);   // render now so arming later is instant
+    if (!card) return;
+    var id = card.getAttribute("data-style");
+    // tapping ランダム again re-rolls; other cards are plain selection
+    if (id === styleId && id !== "random") return;
+    applyStyle(id);
     if (previewing) {
-      startPreview();
+      startPreview();   // re-rolls too when the new choice is ランダム
+      saveSettings();
+      return;
+    }
+    if (id === "random" && state !== "ringing") pickRandomStyle();
+    saveSettings();
+    warmUp(effectiveStyle());   // render now so arming later is instant
+    if (state === "ringing") {
+      if (id === "random") pickRandomStyle();
+      statusText.textContent = "お時間です — " + STYLE_NAMES[effectiveStyle()] +
+        "で蛍の光が流れています";
+      playLoop();
+    } else if (state === "armed") {
+      scheduleAlarmAudio(true);
+      statusText.textContent = id === "random"
+        ? "曲調をランダムにしました。鳴るまでお楽しみです"
+        : "曲調を「" + STYLE_NAMES[id] + "」に変えました";
+    } else {
+      statusText.textContent = id === "random"
+        ? "曲調はランダムです。鳴るまでお楽しみ"
+        : "曲調は「" + STYLE_NAMES[id] + "」です";
+    }
+  });
+
+  /* ---------- choir toggle ---------- */
+  function applyChoir(on) {
+    choirOn = !!on;
+    choirToggle.setAttribute("aria-checked", choirOn ? "true" : "false");
+  }
+  choirToggle.addEventListener("click", function () {
+    applyChoir(!choirOn);
+    saveSettings();
+    warmUp(effectiveStyle());
+    if (previewing) {
+      // restart the preview with the choir in/out, without re-rolling
+      // a random pick the listener is in the middle of hearing
+      startPreview(true);
     } else if (state === "ringing") {
       playLoop();
     } else if (state === "armed") {
       scheduleAlarmAudio(true);
+      statusText.textContent = choirOn
+        ? "合唱を重ねます" : "合唱を外しました";
     } else {
-      statusText.textContent = "曲調は「" + card.getAttribute("data-name") + "」です";
+      statusText.textContent = choirOn
+        ? "合唱を重ねます。試聴で聞いてみてください" : "合唱を外しました";
     }
   });
 
@@ -2068,7 +2234,8 @@
 
     if (state === "ringing" && ringEndsAt !== null) {
       if (now.getTime() >= ringEndsAt) { autoStop(); return; }
-      targetText.textContent = "蛍の光が流れています（止めなくても5分で止まります）";
+      targetText.textContent = STYLE_NAMES[effectiveStyle()] +
+        "で蛍の光が流れています（止めなくても5分で止まります）";
       leftText.innerHTML = "<small>自動停止まで</small>" + fmtLeft(ringEndsAt - now.getTime());
     }
     if (state === "armed" && targetAt !== null) {
@@ -2091,10 +2258,13 @@
       var t = new Date(targetAt);
       var day = t.getDate() === now.getDate() ? "今日" : "明日";
       targetText.innerHTML = day + " <strong>" + pad(t.getHours()) + ":" + pad(t.getMinutes()) +
-        "</strong> に「蛍の光」が流れます";
+        "</strong> に「蛍の光」が流れます" +
+        "（" + (styleId === "random" ? "曲調はランダム" : STYLE_NAMES[styleId]) +
+        (extendCount > 0 ? "・延長" + extendCount + "回目" : "") + "）";
       leftText.innerHTML = "<small>あと</small>" + fmtLeft(left);
     }
     updateUnlock();
+    updateExtendDisplay();
   }
 
   /* ---------- restore saved settings ----------
@@ -2105,6 +2275,14 @@
     if (saved) {
       if (saved.hhmm && /^\d{2}:\d{2}$/.test(saved.hhmm)) alarmTime.value = saved.hhmm;
       if (saved.styleId) applyStyle(saved.styleId);
+      if (saved.resolvedStyle && STYLES[saved.resolvedStyle]) {
+        resolvedStyle = saved.resolvedStyle;
+      }
+      if (saved.lastRandom && STYLES[saved.lastRandom]) lastRandom = saved.lastRandom;
+      applyChoir(!!saved.choirOn);
+      if (typeof saved.extendCount === "number" && saved.extendCount > 0) {
+        extendCount = Math.floor(saved.extendCount);
+      }
       if (typeof saved.volume === "number") {
         volume.value = Math.min(100, Math.max(0, saved.volume));
         volumeOut.textContent = volume.value + "%";
@@ -2118,13 +2296,17 @@
         var t = new Date(saved.targetAt);
         var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
         arm(t, day + " " + pad(t.getHours()) + ":" + pad(t.getMinutes()),
-          { message: "設定を復元しました。タップして音を有効にしてください" });
+          { keepResolved: true,
+            message: "設定を復元しました。タップして音を有効にしてください" });
         return;
       }
       if (now - saved.targetAt <= MISSED_WINDOW_MS) {
         targetAt = saved.targetAt;
         ring();
-        if (state === "ringing") statusText.textContent = "お時間です — 蛍の光が流れています";
+        if (state === "ringing") {
+          statusText.textContent = "お時間です — " + STYLE_NAMES[effectiveStyle()] +
+            "で蛍の光が流れています";
+        }
         return;
       }
       targetAt = null;
@@ -2136,7 +2318,7 @@
   tick();
   // Render the chosen arrangement ahead of time (needs no tap), so
   // arming or previewing never waits on synthesis.
-  setTimeout(function () { warmUp(styleId); }, 500);
+  setTimeout(function () { warmUp(effectiveStyle()); }, 500);
   setInterval(tick, 200);
 
   /* ---------- fireflies ---------- */
