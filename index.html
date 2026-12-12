@@ -235,6 +235,30 @@
   .ok-box .ok-head svg { width: 19px; height: 19px; flex: none; }
   .ok-box p { margin: 5px 0 0; }
   .ok-box .ok-warn { color: #f0d9a0; }
+  .snooze-box {
+    display: none; margin-top: 18px; padding: 16px 18px; border-radius: 16px;
+    background: rgba(255, 217, 122, .08); border: 1px solid rgba(255, 217, 122, .30);
+  }
+  body.ringing .snooze-box, body.snooze-offer .snooze-box { display: block; }
+  .snooze-title { margin: 0 0 12px; font-size: 15px; font-weight: 700; letter-spacing: .06em; color: #ffe9a8; }
+  .snooze-title .when-stopped { display: none; }
+  body.snooze-offer .snooze-title .when-stopped { display: inline; }
+  body.snooze-offer .snooze-title .when-ringing { display: none; }
+  .snooze-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .snooze-btn {
+    font: inherit; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+    color: #ffe9a8; background: rgba(255, 217, 122, .12);
+    border: 1px solid rgba(255, 217, 122, .45); border-radius: 999px;
+    padding: 11px 18px; min-height: 46px; cursor: pointer;
+  }
+  .snooze-btn:hover { background: rgba(255, 217, 122, .22); }
+  .snooze-btn:focus-visible, .snooze-dismiss:focus-visible { outline: 2px solid #ffd97a; outline-offset: 2px; }
+  .snooze-dismiss {
+    font: inherit; font-size: 14px; color: #a8b3c7;
+    background: none; border: 1px solid rgba(255,255,255,.18); border-radius: 999px;
+    padding: 11px 16px; min-height: 46px; cursor: pointer;
+  }
+  body.ringing .snooze-dismiss { display: none; }
 
   @media (max-width: 600px) {
     .moon { width: 36px; height: 36px; top: calc(20px + env(safe-area-inset-top, 0px)); right: 16px; }
@@ -263,7 +287,7 @@
 
   <section class="panel" aria-label="アラーム設定">
     <h2>蛍の光を流す時刻</h2>
-    <p class="lead">時刻を決めて「この時刻に設定する」を押すだけ。あとは画面を閉じていても、その時刻に「蛍の光」が流れます。</p>
+    <p class="lead">時刻を決めて「この時刻に設定する」を押すだけ。あとは画面を閉じていても、その時刻に「蛍の光」が流れます。止めなくても5分で自動で止まり、止めるときにスヌーズも選べます。</p>
 
     <div class="time-row">
       <label for="alarmTime">設定時刻</label>
@@ -310,7 +334,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke-width="1.8"/><path d="m8 12.5 2.7 2.7L16 9.5"/></svg>
         このまま画面を閉じて大丈夫です
       </div>
-      <p>画面をロックしても、他のアプリを開いても、画面が消えても、時刻になると鳴ります。</p>
+      <p>画面をロックしても、他のアプリを開いても、画面が消えても、時刻になると鳴ります。止めなくても5分で自動で止まります。</p>
       <p class="ok-warn">アプリをスワイプで完全に終了したときだけ鳴らないので、それだけ避けてください。</p>
     </div>
 
@@ -330,6 +354,18 @@
       </button>
     </div>
 
+    <div class="snooze-box" id="snoozeBox">
+      <p class="snooze-title"><span class="when-ringing">止めて、もう一度鳴らす（スヌーズ）</span><span class="when-stopped">もう一度鳴らすなら（スヌーズ）</span></p>
+      <div class="snooze-btns" role="group" aria-label="スヌーズ">
+        <button type="button" class="snooze-btn" data-minutes="5">5分後</button>
+        <button type="button" class="snooze-btn" data-minutes="10">10分後</button>
+        <button type="button" class="snooze-btn" data-minutes="15">15分後</button>
+        <button type="button" class="snooze-btn" data-minutes="30">30分後</button>
+        <button type="button" class="snooze-btn" data-minutes="60">1時間後</button>
+        <button type="button" class="snooze-dismiss" id="snoozeDismiss">いらない</button>
+      </div>
+    </div>
+
     <div class="volume">
       <label for="volume">音量</label>
       <input type="range" id="volume" min="0" max="100" value="80" />
@@ -344,7 +380,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新3）</span>
+    <span class="version">2026-12-12版（更新4）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -362,7 +398,7 @@
       previewLabel = $("previewLabel"), stopBtn = $("stopBtn"), testChip = $("testChip");
   var volume = $("volume"), volumeOut = $("volumeOut");
   var stylesEl = $("styles");
-  var unlockBtn = $("unlockBtn");
+  var unlockBtn = $("unlockBtn"), snoozeDismiss = $("snoozeDismiss");
 
   var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -377,7 +413,9 @@
   var keepAliveAudio = null;
   var STORAGE_KEY = "hotarunohikari:v1";
   var MISSED_WINDOW_MS = 30 * 60 * 1000;
-  var RING_PASSES = 4;           // passes pre-scheduled for background ringing
+  var RING_LIMIT_MS = 5 * 60 * 1000;  // ringing auto-stops after 5 minutes
+  var ringEndsAt = null;              // wall-clock time ringing auto-stops
+  var ringStopTimer = null;
 
   /* ---------- audio: 蛍の光 (Auld Lang Syne), F major ---------- */
   // [midi, beats] — dotted-quarter / eighth / quarter / quarter bars,
@@ -433,7 +471,7 @@
              dur: Math.min(4, next - b[0]) };
   });
 
-  var actx = null, master = null, bus = null, wet = null;
+  var actx = null, master = null, songGain = null, bus = null, wet = null;
   var liveNodes = [], loopTimer = null;
 
   function makeImpulse(seconds) {
@@ -464,15 +502,17 @@
       master = actx.createGain();
       master.gain.value = volume.value / 100 * 0.9;
       master.connect(comp);
+      songGain = actx.createGain();     // whole-song gain (auto-stop fade)
+      songGain.connect(master);
       bus = actx.createGain();          // dry path
-      bus.connect(master);
+      bus.connect(songGain);
       wet = actx.createGain();          // hall reverb send
       wet.gain.value = STYLES[styleId].reverb;
       var verb = actx.createConvolver();
       verb.buffer = makeImpulse(3.2);
       var verbOut = actx.createGain();
       verbOut.gain.value = 0.8;
-      wet.connect(verb); verb.connect(verbOut); verbOut.connect(master);
+      wet.connect(verb); verb.connect(verbOut); verbOut.connect(songGain);
     }
     if (actx.state === "suspended") actx.resume();
     return true;
@@ -704,12 +744,35 @@
     liveNodes = [];
   }
 
+  function resetSongGain() {
+    if (!actx || !songGain) return;
+    songGain.gain.cancelScheduledValues(actx.currentTime);
+    songGain.gain.setValueAtTime(1, actx.currentTime);
+  }
+
+  // Fade the song out ending exactly at ringEndsAt. Scheduled on the audio
+  // timeline, so the 5-minute stop happens even while the app is
+  // backgrounded and its timers are suspended.
+  function scheduleRingFade() {
+    if (!actx || !songGain || ringEndsAt === null) return;
+    var endCtx = actx.currentTime + (ringEndsAt - Date.now()) / 1000;
+    if (endCtx <= actx.currentTime) return;
+    var fadeStart = Math.max(actx.currentTime, endCtx - 5);
+    var g = songGain.gain;
+    g.cancelScheduledValues(actx.currentTime);
+    g.setValueAtTime(1, actx.currentTime);
+    g.setValueAtTime(1, fadeStart);
+    g.linearRampToValueAtTime(0.0001, endCtx);
+  }
+
   function playLoop() {
     stopAudio();
+    resetSongGain();
     playSongOnce();
+    scheduleRingFade();
     if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
     loopTimer = setTimeout(function () {
-      if (state === "ringing") playLoop();
+      if (state === "ringing" && (ringEndsAt === null || Date.now() < ringEndsAt)) playLoop();
     }, (songSeconds() + 1.6) * 1000);
   }
 
@@ -784,14 +847,15 @@
     var delay = (targetAt - Date.now()) / 1000;
     if (delay < 0 || delay > 24 * 3600) return;
     stopAudio();
+    resetSongGain();
     var passSec = songSeconds() + 1.6;
-    for (var i = 0; i < RING_PASSES; i++) playSongOnce(delay + i * passSec);
+    var passes = Math.ceil((RING_LIMIT_MS / 1000) / passSec);
+    for (var i = 0; i < passes; i++) playSongOnce(delay + i * passSec);
     scheduledFor = targetAt;
     scheduledCtxAt = actx.currentTime + delay;
-    // top the loop up once the pre-scheduled passes end, if JS is awake then
-    loopTimer = setTimeout(function () {
-      if (state === "ringing") playLoop();
-    }, (delay + RING_PASSES * passSec) * 1000);
+    scheduleRingFade();
+    // flip the UI to stopped at the 5-minute mark, if JS is awake then
+    loopTimer = setTimeout(autoStop, delay * 1000 + RING_LIMIT_MS);
   }
 
   function updateUnlock() {
@@ -841,6 +905,7 @@
     state = next;
     document.body.classList.toggle("armed", next === "armed");
     document.body.classList.toggle("ringing", next === "ringing");
+    if (next !== "idle") document.body.classList.remove("snooze-offer");
     var locked = next !== "idle";
     alarmTime.disabled = locked;
     Array.prototype.forEach.call(chips.querySelectorAll(".chip"), function (c) { c.disabled = locked; });
@@ -854,6 +919,7 @@
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
     stopPreview();
     targetAt = target.getTime();
+    ringEndsAt = targetAt + RING_LIMIT_MS;
     setState("armed", opts.message || (label + "に「蛍の光」が流れます"));
     startKeepAlive();
     scheduleAlarmAudio();
@@ -862,12 +928,20 @@
   }
 
   function ring() {
-    var elapsed = targetAt === null ? 0 : Date.now() - targetAt;
+    var now = Date.now();
+    if (targetAt !== null) ringEndsAt = targetAt + RING_LIMIT_MS;
+    if (ringEndsAt !== null && now >= ringEndsAt) { autoStop(); return; }
+    var elapsed = targetAt === null ? 0 : now - targetAt;
     // the pre-scheduled pass is already sounding: don't restart it
     var alreadyPlaying = scheduledFor === targetAt && actx && actx.state === "running" &&
-      elapsed < RING_PASSES * (songSeconds() + 1.6) * 1000;
+      elapsed < RING_LIMIT_MS;
     setState("ringing", "お時間です — 蛍の光が流れています");
-    leftText.innerHTML = "<small>ただいま</small>演奏中";
+    targetText.textContent = "蛍の光が流れています（止めなくても5分で止まります）";
+    if (ringEndsAt !== null) {
+      leftText.innerHTML = "<small>自動停止まで</small>" + fmtLeft(ringEndsAt - now);
+      if (ringStopTimer) clearTimeout(ringStopTimer);
+      ringStopTimer = setTimeout(autoStop, ringEndsAt - now);
+    }
     if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
     if (alreadyPlaying) { updateUnlock(); return; }
     if (ensureAudio() && actx.state === "running") {
@@ -877,11 +951,20 @@
     updateUnlock();
   }
 
-  function disarm(message) {
+  function disarm(message, opts) {
+    opts = opts || {};
     stopAudio(); stopPreview();
     targetAt = null;
+    ringEndsAt = null;
+    if (ringStopTimer) { clearTimeout(ringStopTimer); ringStopTimer = null; }
     stopKeepAlive();
+    document.body.classList.toggle("snooze-offer", !!opts.offerSnooze);
     setState("idle", message);
+  }
+
+  function autoStop() {
+    if (state === "idle") return;
+    disarm("5分経ったので自動で止まりました", { offerSnooze: true });
   }
 
   armBtn.addEventListener("click", function () {
@@ -900,7 +983,21 @@
 
   cancelBtn.addEventListener("click", function () { disarm("設定を解除しました"); });
   stopBtn.addEventListener("click", function () {
-    disarm("曲を止めました。おつかれさまでした");
+    disarm("曲を止めました。おつかれさまでした", { offerSnooze: true });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll(".snooze-btn"), function (btn) {
+    btn.addEventListener("click", function () {
+      var mins = +btn.getAttribute("data-minutes");
+      var t = new Date(Date.now() + mins * 60000);
+      var label = mins >= 60 ? "1時間後" : mins + "分後";
+      stopAudio();
+      arm(t, label, { message: "スヌーズ：" + label + "（" +
+        pad(t.getHours()) + ":" + pad(t.getMinutes()) + "）にまた流れます" });
+    });
+  });
+  snoozeDismiss.addEventListener("click", function () {
+    document.body.classList.remove("snooze-offer");
   });
 
   unlockBtn.addEventListener("click", function () {
@@ -912,7 +1009,7 @@
     if (state !== "armed" && state !== "ringing") return;
     if (actx && actx.state === "running") return;
     var t = e.target;
-    if (t.closest && t.closest("#stopBtn, #cancelBtn, #updateBtn")) return;
+    if (t.closest && t.closest("#stopBtn, #cancelBtn, #updateBtn, .snooze-btn, #snoozeDismiss")) return;
     unlockAudio();
   });
 
@@ -933,7 +1030,7 @@
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
     previewing = true;
     previewLabel.textContent = "試聴を止める";
-    stopAudio(); playSongOnce();
+    stopAudio(); resetSongGain(); playSongOnce();
     loopTimer = setTimeout(endPreview, (songSeconds() + 1.2) * 1000);
   });
 
@@ -1005,7 +1102,7 @@
     applyStyle(card.getAttribute("data-style"));
     saveSettings();
     if (previewing) {
-      stopAudio(); playSongOnce();
+      stopAudio(); resetSongGain(); playSongOnce();
       loopTimer = setTimeout(endPreview, (songSeconds() + 1.2) * 1000);
     } else if (state === "ringing") {
       playLoop();
@@ -1032,6 +1129,11 @@
     nowDate.textContent = now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() +
       "日（" + WEEK[now.getDay()] + "）";
 
+    if (state === "ringing" && ringEndsAt !== null) {
+      if (now.getTime() >= ringEndsAt) { autoStop(); return; }
+      targetText.textContent = "蛍の光が流れています（止めなくても5分で止まります）";
+      leftText.innerHTML = "<small>自動停止まで</small>" + fmtLeft(ringEndsAt - now.getTime());
+    }
     if (state === "armed" && targetAt !== null) {
       var left = targetAt - now.getTime();
       if (left <= -MISSED_WINDOW_MS) {
@@ -1085,7 +1187,7 @@
       if (now - saved.targetAt <= MISSED_WINDOW_MS) {
         targetAt = saved.targetAt;
         ring();
-        statusText.textContent = "お時間です — 蛍の光が流れています";
+        if (state === "ringing") statusText.textContent = "お時間です — 蛍の光が流れています";
         return;
       }
       targetAt = null;
