@@ -115,10 +115,9 @@
     box-shadow: 0 0 0 1px rgba(255,217,122,.25), 0 0 54px rgba(255, 201, 84, .34), 0 24px 60px rgba(0,0,0,.42);
   }
   .panel h2 {
-    margin: 0 0 4px; font-family: "Shippori Mincho", serif;
+    margin: 0 0 18px; font-family: "Shippori Mincho", serif;
     font-size: 21px; font-weight: 700; letter-spacing: .1em;
   }
-  .panel .lead { margin: 0 0 18px; font-size: 14px; line-height: 1.7; color: #b9c4da; }
 
   .time-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .time-row label { font-size: 14px; letter-spacing: .12em; color: #c9d2e4; }
@@ -160,10 +159,6 @@
   }
   .style-card.random svg { width: 16px; height: 16px; flex: none; }
   .style-card.random[aria-checked="true"] { border-style: solid; }
-  .style-hint {
-    display: none; margin: 10px 0 0; font-size: 13px; letter-spacing: .06em; color: #ffd97a;
-  }
-  .style-hint.show { display: block; }
   .playing-hint {
     display: none; margin: 12px 0 0; font-size: 15px; font-weight: 700;
     letter-spacing: .05em; color: #ffe9a8;
@@ -217,10 +212,9 @@
 
   .voice-box { margin-top: 24px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.12); }
   .voice-title {
-    margin: 0; font-family: "Shippori Mincho", serif;
+    margin: 0 0 14px; font-family: "Shippori Mincho", serif;
     font-size: 17px; font-weight: 700; letter-spacing: .1em; color: #ffe9a8;
   }
-  .voice-lead { margin: 6px 0 14px; font-size: 13.5px; line-height: 1.75; color: #b9c4da; }
   .name-list { display: flex; flex-wrap: wrap; gap: 8px; }
   .name-list:not(:empty) { margin-bottom: 12px; }
   .name-chip {
@@ -288,7 +282,22 @@
   .volume input[type="range"] { flex: 1; accent-color: #f5c95c; min-height: 36px; }
   .volume output { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; color: #ffe9a8; }
 
-  .note { margin-top: 18px; font-size: 13px; line-height: 1.8; color: #93a2bd; }
+  .shortcut {
+    margin-top: 22px; text-align: left;
+    background: rgba(10, 18, 40, .58);
+    border: 1px solid rgba(255, 217, 122, .18);
+    border-radius: 22px; padding: 22px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .42);
+  }
+  .shortcut h2 {
+    margin: 0 0 14px; font-family: "Shippori Mincho", serif;
+    font-size: 18px; font-weight: 700; letter-spacing: .06em; color: #ffe9a8;
+  }
+  .shortcut ol { margin: 0; padding-left: 1.5em; font-size: 14.5px; line-height: 1.75; color: #dfe4f0; }
+  .shortcut li + li { margin-top: 8px; }
+  .shortcut .shortcut-url { color: #ffd97a; word-break: break-all; }
+  .shortcut .shortcut-note { margin: 14px 0 0; font-size: 14px; line-height: 1.75; color: #f0d9a0; }
   .update-row {
     margin-top: 26px; display: flex; align-items: center; justify-content: center;
     gap: 12px; flex-wrap: wrap;
@@ -332,8 +341,6 @@
     font-size: 16px; font-weight: 700; letter-spacing: .05em; color: #b9ecc9;
   }
   .ok-box .ok-head svg { width: 19px; height: 19px; flex: none; }
-  .ok-box p { margin: 5px 0 0; }
-  .ok-box .ok-warn { color: #f0d9a0; }
   .snooze-box {
     display: none; margin-top: 18px; padding: 16px 18px; border-radius: 16px;
     background: rgba(255, 217, 122, .08); border: 1px solid rgba(255, 217, 122, .30);
@@ -392,7 +399,6 @@
 
   <section class="panel" aria-label="アラーム設定">
     <h2>蛍の光を流す時刻</h2>
-    <p class="lead">時刻を決めて「この時刻に設定する」を押すだけ。止めなくても5分で自動で止まり、止めるときに延長も選べます。曲調はランダムにもできます。確実に鳴らすには、画面をつけたまま置いてください（自動で消えないよう保持します）。画面をロックすると、端末によっては音が止まってしまうことがあります。</p>
 
     <div class="time-row">
       <label for="alarmTime">設定時刻</label>
@@ -448,7 +454,6 @@
         ボサノヴァ
       </button>
     </div>
-    <p class="style-hint" id="randomHint">ランダム：鳴るまで、どの曲調かはお楽しみです。鳴り始めたら、画面の上に曲調が表示されます。</p>
     <p class="playing-hint" id="playingHint" aria-live="polite"></p>
 
     <button type="button" class="unlock-btn" id="unlockBtn">タップして音を有効にする</button>
@@ -463,8 +468,6 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke-width="1.8"/><path d="m8 12.5 2.7 2.7L16 9.5"/></svg>
         設定できました
       </div>
-      <p>画面が自動で消えないよう保持しているので、このまま画面をつけたまま置いておけば、時刻になると鳴ります。止めなくても5分で自動で止まります。</p>
-      <p class="ok-warn">ロックボタンで画面を消したり、アプリをスワイプで完全に終了したりすると、端末によっては鳴らないことがあります（Webアプリの仕様上の限界です）。確実なのは画面をつけたまま置くことです。本体の音量も上げておいてください。開き直したときは「タップして音を有効にする」を押してください。</p>
     </div>
 
     <div class="actions">
@@ -498,7 +501,6 @@
 
     <div class="voice-box">
       <p class="voice-title">音声メッセージ</p>
-      <p class="voice-lead">読み上げがオンだと、蛍の光が始まって5秒後に「そろそろお時間です」と読み上げます。参加者の名前を入れておくと、そのあと15秒おきに「○○さん、今日は楽しめましたか？」と名前を呼びかけます。「さん」は自動で付きます。声は男性・女性がランダムに切り替わります（端末に男性の日本語音声がある場合）。名前はこの端末に保存されます。読み方が違うときは、ひらがなで入れるとその通りに読みます。</p>
       <div class="voice-toggle-row">
         <span id="voiceToggleLabel">読み上げ</span>
         <div class="segmented" role="group" aria-labelledby="voiceToggleLabel">
@@ -526,7 +528,18 @@
       <output id="volumeOut" for="volume">80%</output>
     </div>
 
-    <p class="note">0時や翌1時など、すでに過ぎた時刻を選ぶと、翌日のその時刻に設定されます。</p>
+  </section>
+
+  <section class="shortcut" aria-label="ショートカット設定の手順">
+    <h2>ロックして確実に鳴らすには（ショートカット設定）</h2>
+    <ol>
+      <li>iPhoneの「ショートカット」アプリを開く</li>
+      <li>下の「オートメーション」タブ → 右上の「＋」</li>
+      <li>「時刻」を選ぶ → 終了時刻の5分前の時刻を指定 → 繰り返しは「しない」→「次へ」</li>
+      <li>「アクションを追加」→「Appを開く」で「ホタルノヒカリ」を選ぶ。なければ「URLを開く」で <span class="shortcut-url">https://monkeywrench0503.github.io/hotarunohikari/</span> と入力</li>
+      <li>「実行の前に尋ねる」をオフにして完了</li>
+    </ol>
+    <p class="shortcut-note">※開いたら一度タップして、そのまま置いておくのが確実です。</p>
   </section>
 
   <div class="update-row">
@@ -534,7 +547,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新14）</span>
+    <span class="version">2026-12-12版（更新15）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -551,7 +564,7 @@
   var armBtn = $("armBtn"), cancelBtn = $("cancelBtn"), previewBtn = $("previewBtn"),
       previewLabel = $("previewLabel"), stopBtn = $("stopBtn"), testChip = $("testChip");
   var volume = $("volume"), volumeOut = $("volumeOut");
-  var stylesEl = $("styles"), randomHint = $("randomHint");
+  var stylesEl = $("styles");
   var unlockBtn = $("unlockBtn"), snoozeDismiss = $("snoozeDismiss");
   var extendCountText = $("extendCountText");
   var nowPlaying = $("nowPlaying"), nowPlayingLabel = $("nowPlayingLabel"),
@@ -2518,10 +2531,7 @@
 
   voiceTestBtn.addEventListener("click", function () {
     ensureAudio();
-    var hadNames = voiceNames.length > 0;
-    if (speakText(pickVoiceText()) && !hadNames) {
-      voiceHint.textContent += "（名前を入れると、その名前で呼びかけます）";
-    }
+    speakText(pickVoiceText());
   });
 
   /* ---------- persistence (this device only) ---------- */
@@ -2863,7 +2873,6 @@
     Array.prototype.forEach.call(stylesEl.querySelectorAll(".style-card"), function (c) {
       c.setAttribute("aria-checked", c.getAttribute("data-style") === id ? "true" : "false");
     });
-    randomHint.classList.toggle("show", id === "random");
   }
   stylesEl.addEventListener("click", function (e) {
     var card = e.target.closest ? e.target.closest(".style-card") : null;
