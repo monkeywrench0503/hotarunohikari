@@ -547,7 +547,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新19）</span>
+    <span class="version">2026-12-12版（更新20）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -716,7 +716,17 @@
   var bufferCache = {}, bufferCacheOrder = [], renderPromises = {};
   var liveEnv = null;
 
-  function passSeconds(style) { return SONG_BEATS * STYLES[style].beat + 1.6; }
+  // One pass is exactly the 65 beats of the tune (pickup + 16 bars),
+  // with no extra tail tacked on: the old +1.6 s of decay after the
+  // final bar was the audible hole before the loop came back in.
+  // The final chord's resonance is not thrown away, though -- the
+  // render runs LOOP_TAIL_SEC past the period and that tail is
+  // folded back over the start of the loop (see renderBuffer), so
+  // the pickup enters over the still-ringing final chord, exactly
+  // as it would in a continuous performance, and the beat never
+  // breaks at the seam.
+  var LOOP_TAIL_SEC = 3.0;
+  function passSeconds(style) { return SONG_BEATS * STYLES[style].beat; }
 
   function makeImpulse(ctx, seconds) {
     var rate = ctx.sampleRate, len = Math.floor(rate * seconds);
@@ -858,8 +868,13 @@
   }
   function addOsc(env, voice, osc, og) {
     voice.remaining++;
-    if (env.track) liveNodes.push({ osc: osc, gain: voice.gain });
+    var entry = null;
+    if (env.track) {
+      entry = { osc: osc, gain: voice.gain, ended: false };
+      liveNodes.push(entry);
+    }
     osc.onended = function () {
+      if (entry) entry.ended = true;
       try { osc.disconnect(); } catch (e) {}
       if (og) { try { og.disconnect(); } catch (e) {} }
       voice.remaining--;
@@ -879,8 +894,13 @@
     lg.gain.linearRampToValueAtTime(cents, startAt + 0.55);
     lfo.connect(lg);
     lfo.start(startAt); lfo.stop(startAt + durSec + 0.1);
-    if (env.track) liveNodes.push({ osc: lfo, gain: null });
+    var entry = null;
+    if (env.track) {
+      entry = { osc: lfo, gain: null, ended: false };
+      liveNodes.push(entry);
+    }
     lfo.onended = function () {
+      if (entry) entry.ended = true;
       try { lfo.disconnect(); } catch (e) {}
       try { lg.disconnect(); } catch (e) {}
     };
@@ -1712,6 +1732,57 @@
       }
     }
 
+    if (BAND_STYLES.indexOf(style) >= 0) {
+      /* Loop glue. The groove grid above runs beats 1-64, so the
+         pickup beat (beat 0, which is also beat 65 when the loop
+         comes around) used to play with the band dropped out --
+         one beat of near-silence between the final bar and bar 1,
+         on top of the old tail gap. Give the pickup a soft band
+         entrance in each style's own voice, and a small snare
+         fill across the last beat of the final bar for the
+         beat-driven styles, so the repeat is led into rather
+         than fallen into. At the very first start the same
+         entrance simply sounds like the band coming in with the
+         pickup, which is what it is. */
+      var pickupSeg = SEGMENTS[0];   // F major, under the pickup note
+      var pickupKick = { pops: 0.38, hiphop: 0.34, citypop: 0.36,
+                         disco: 0.42, soul: 0.34, acidjazz: 0.36,
+                         gospel: 0.34 }[style];
+      if (pickupKick) kick(env, at(0), pickupKick);
+      if (style === "bossanova") {
+        kick(env, at(0), 0.24);                       // soft surdo
+        noiseHit(env, at(0), 0.045, 0.04, "bandpass", 1700);   // rim
+      }
+      hat(env, at(0), style === "bossanova" ? 0.012
+        : style === "reggae" ? 0.03 : 0.026, style === "disco");
+      bassNote(env, pickupSeg.root - 12, at(0), beatSec * 0.9,
+               style === "reggae" || style === "bossanova" ? 0.12 : 0.13,
+               { cutoff: style === "citypop" || style === "acidjazz" ? 700 : 470 });
+      var pickupHarm = style === "reggae" || style === "bossanova" ? GUITAR_HARM
+        : style === "hiphop" || style === "soul" || style === "citypop" ? RHODES_HARM
+        : style === "acidjazz" ? BOX_HARM : PIANO_HARM;
+      var pickupPeak = style === "reggae" ? 0.045
+        : style === "bossanova" ? 0.03
+        : style === "acidjazz" ? 0.024 : 0.034;
+      var pickupDecay = style === "reggae" ? 0.4
+        : style === "bossanova" ? 1.1
+        : style === "acidjazz" ? 1.7 : 1.6;
+      pickupSeg.tones.forEach(function (m, i) {
+        pluck(env, m + 12, at(0) + i * 0.011, pickupPeak, pickupDecay, pickupHarm);
+      });
+      if (["pops", "citypop", "disco", "acidjazz", "gospel"].indexOf(style) >= 0) {
+        // snare fill over the last beat of the final bar (beat 64),
+        // swelling into the pickup; the backbeat snare already
+        // sitting on beat 64 is the fill's first hit
+        [0.25, 0.5, 0.75].forEach(function (off, i) {
+          snare(env, at(64 + off), 0.07 + i * 0.035);
+        });
+      } else if (style === "soul" || style === "hiphop") {
+        snare(env, at(64.5), 0.06);
+        snare(env, at(64.75), 0.09);
+      }
+    }
+
     if (style === "orchestra") {
       // timpani mark the phrase starts, the climax, and the final chord
       [[1, 0.16], [17, 0.18], [33, 0.24], [41, 0.15], [49, 0.18], [61, 0.13]]
@@ -1732,8 +1803,10 @@
   var LOUDNESS_TARGET = 0.115;
   function normalizeBuffer(buf, style, choir) {
     var d = buf.getChannelData(0), rate = buf.sampleRate;
-    var from = Math.floor(rate * 0.05);
-    var to = Math.max(from + rate, d.length - Math.floor(rate * 1.2));
+    // The buffer is one exact loop period (tail folded in), so the
+    // whole thing is music: measure all of it, final bar included.
+    var from = 0;
+    var to = d.length;
     var win = Math.floor(rate * 0.1), wins = [], sum = 0, i, j;
     for (i = from; i < to; i++) sum += d[i] * d[i];
     for (j = from; j + win <= to; j += win) {
@@ -1780,10 +1853,37 @@
       if (bufferCache[key]) return bufferCache[key];
       var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       var rate = 22050;
-      var ctx = new Offline(1, Math.ceil(passSeconds(style) * rate), rate);
+      // Render one exact period plus the final chord's tail, then
+      // fold the tail back over the start of the period. The stored
+      // buffer is exactly 65 beats long, so BufferSource looping
+      // lands the pickup precisely on the beat after the final bar
+      // -- no 1.6 s hole, and no chopped-off resonance either: the
+      // tail keeps ringing under the pickup, as it would live.
+      var period = Math.round(passSeconds(style) * rate);
+      var ctx = new Offline(1, period + Math.ceil(LOOP_TAIL_SEC * rate), rate);
       var env = makeEnv(ctx, ctx.destination, STYLES[style].reverb, true);
       playSongInto(env, style, 0.05, choir);
-      return ctx.startRendering().then(function (buf) {
+      return ctx.startRendering().then(function (raw) {
+        var buf = ctx.createBuffer(1, period, rate);
+        var src = raw.getChannelData(0), dst = buf.getChannelData(0);
+        var i;
+        for (i = 0; i < period; i++) dst[i] = src[i];
+        var tail = Math.min(src.length - period, period);
+        // Ease the folded tail out over its last 0.8 s so wherever
+        // the render ran out, nothing ends with a step.
+        var fadeFrom = Math.max(0, tail - Math.floor(rate * 0.8));
+        for (i = 0; i < tail; i++) {
+          var g = 1;
+          if (i > fadeFrom) {
+            var x = (i - fadeFrom) / Math.max(1, tail - fadeFrom);
+            g = 0.5 + 0.5 * Math.cos(Math.PI * x);
+          }
+          dst[i] += src[period + i] * g;
+        }
+        // No fade baked into the buffer start: that would put a
+        // notch in every loop seam. The first start's click out
+        // of silence is handled by a short gain ramp in
+        // startBuffer(), which the loop seam never sees.
         normalizeBuffer(buf, style, choir);
         bufferCache[key] = buf;
         if (bufferCacheOrder.indexOf(key) === -1) bufferCacheOrder.push(key);
@@ -1833,6 +1933,7 @@
     src.onended = null;
     try { src.stop(); } catch (e) {}
     try { src.disconnect(); } catch (e) {}
+    if (src._gain) { try { src._gain.disconnect(); } catch (e) {} }
   }
 
   function stopAudio() {
@@ -1885,10 +1986,21 @@
     var src = actx.createBufferSource();
     src.buffer = buf;
     src.loop = !!loop;
-    src.connect(songGain);
+    // The loop buffer begins on the previous pass's folded
+    // resonance, so a cold start would step straight from silence
+    // to that level. A 30 ms ramp on this source's own gain takes
+    // the click out of the first start (and any mid-song join)
+    // without touching the loop seam, which plays at full level.
+    var srcGain = actx.createGain();
+    srcGain.gain.setValueAtTime(0, whenCtx);
+    srcGain.gain.linearRampToValueAtTime(1, whenCtx + 0.03);
+    src.connect(srcGain);
+    srcGain.connect(songGain);
+    src._gain = srcGain;
     src.onended = function () {
       if (currentSource === src) currentSource = null;
       try { src.disconnect(); } catch (e) {}
+      try { srcGain.disconnect(); } catch (e) {}
       if (onEnded) onEnded();
     };
     currentSource = src;
@@ -1902,15 +2014,22 @@
     if (endCtx > actx.currentTime) { try { src.stop(endCtx); } catch (e) {} }
   }
 
-  function playLoopLive() {
+  function playLoopLive(isRestart) {
     var style = effectiveStyle();
+    // Prune finished voices but let the final chord's tail ring
+    // on under the next pass's pickup, like the folded buffer
+    // loop does; stopAudio() here used to chop that tail off.
+    liveNodes = liveNodes.filter(function (e) { return !e.ended; });
     playSongInto(getLiveEnv(), style, actx.currentTime + 0.08, choirOn);
-    scheduleRingFade();
+    // The 5-minute fade is already on the timeline from the first
+    // pass; re-scheduling it on a restart would jump the level
+    // back up if the restart lands inside the fade.
+    if (!isRestart) scheduleRingFade();
     loopTimer = setTimeout(function () {
       if (state === "ringing" && (ringEndsAt === null || Date.now() < ringEndsAt)) {
-        stopAudio(); resetSongGain(); playLoopLive();
+        playLoopLive(true);
       }
-    }, passSeconds(style) * 1000);
+    }, Math.max(0, passSeconds(style) - 0.08) * 1000);
   }
 
   function startLoopBuffer(buf, style) {
@@ -2236,15 +2355,18 @@
   /* ---------- voice message ----------
      When the song starts and voice messages are on, a fixed opening
      line ("そろそろお時間です。") is spoken 5 seconds in, whether or
-     not any names are registered. After that, every 15 seconds a
-     synthesized voice calls out one participant by name ("○○さん、…")
-     with a randomly chosen closing-time line. The voice is simply
+     not any names are registered. The first random call follows
+     about 2 seconds after that line ends, and after that, every
+     15 seconds a synthesized voice calls out one participant by
+     name ("○○さん、…") with a randomly chosen closing-time line.
+     The voice is simply
      layered over the song. Names and the
      on/off choice are saved on this device. Note: speechSynthesis
      cannot be pre-scheduled like the song, so if the screen is
      locked the calls may wait until the phone is next unlocked. */
   var VOICE_INTRO = "そろそろお時間です。";
   var VOICE_INTRO_DELAY_MS = 5000;    // opening line, after the song starts
+  var VOICE_FIRST_GAP_MS = 2000;      // first random call, ~2 s after the opening line ends
   var VOICE_INTERVAL_MS = 15000;      // then a random call every 15 seconds
   var VOICE_PHRASES = [
     "今日は楽しめましたか？",
@@ -2449,7 +2571,12 @@
     cancelSpeech();
   }
 
-  function speakText(text) {
+  // onDone (optional) runs once the line has finished -- or given
+  // up after retries -- so the first random call can be timed from
+  // the end of the opening line instead of its start. It does not
+  // run if the line is cancelled (voice off / song stopped), which
+  // is what keeps a cancelled chain from scheduling more calls.
+  function speakText(text, onDone) {
     if (!("speechSynthesis" in window)) {
       voiceHint.textContent = "この端末では読み上げが使えませんでした";
       return false;
@@ -2477,6 +2604,7 @@
       clearSpeechTimers();
       speechUtterances = [];
       setDuck(1);
+      if (onDone) onDone();
     }
     // iOS sometimes drops an utterance outright (after a cancel, or
     // when it was queued behind a stuck primer) with no error and no
@@ -2591,7 +2719,8 @@
   }
 
   // Schedules the next spoken line. The first line of a ring is
-  // always the fixed opening line; after that, random name calls
+  // always the fixed opening line; the first random name call
+  // follows about 2 seconds after that line ends, and the rest
   // follow every 15 seconds (start to start) while names exist.
   function scheduleVoiceMessages(delayMs, force) {
     if (voiceTimer && !force) return;
@@ -2603,26 +2732,36 @@
       if (!voiceEnabled || state !== "ringing") return;
       if (!voiceIntroDone) {
         voiceIntroDone = true;
-        if (!speakText(VOICE_INTRO)) return;
-      } else {
-        if (!voiceNames.length) return;
-        if (!speakText(pickVoiceText())) return;
+        if (!voiceNames.length) { speakText(VOICE_INTRO); return; }
+        // Time the first random call from the END of the opening
+        // line: scheduling it a fixed 2 s after the line starts
+        // would talk over (and on iOS, cancel) the line itself,
+        // which takes about that long to say.
+        speakText(VOICE_INTRO, function () {
+          scheduleVoiceMessages(VOICE_FIRST_GAP_MS);
+        });
+        return;
       }
+      if (!voiceNames.length) return;
+      if (!speakText(pickVoiceText())) return;
       scheduleVoiceMessages(VOICE_INTERVAL_MS);
     }, delayMs);
   }
 
   // Switching voice messages on while the song is already playing:
   // speak the opening line right now, inside the tap (which is also
-  // the user gesture iOS wants, so no primer), then keep calling
-  // every 15 seconds from there -- exactly as if it had been on
-  // from the start, just starting at the switch-on moment.
+  // the user gesture iOS wants, so no primer), then the first
+  // random call about 2 seconds after it ends and the rest every
+  // 15 seconds -- exactly as if it had been on from the start,
+  // just starting at the switch-on moment.
   function startVoiceMessagesNow() {
     if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; }
     voiceIntroDone = true;
     speechPrimed = true;   // speaking in this tap is the gesture
-    if (!speakText(VOICE_INTRO)) return;
-    if (voiceNames.length) scheduleVoiceMessages(VOICE_INTERVAL_MS);
+    if (!voiceNames.length) { speakText(VOICE_INTRO); return; }
+    speakText(VOICE_INTRO, function () {
+      scheduleVoiceMessages(VOICE_FIRST_GAP_MS);
+    });
   }
 
   function renderNames() {
@@ -2689,7 +2828,8 @@
     voiceOnBtn.setAttribute("aria-pressed", voiceEnabled ? "true" : "false");
     voiceOffBtn.setAttribute("aria-pressed", voiceEnabled ? "false" : "true");
     // Off -> on in the middle of a ring starts the voice messages
-    // on the spot (opening line immediately, then every 15 seconds),
+    // on the spot (opening line immediately, first call ~2 s after
+    // it ends, then every 15 seconds),
     // even if they were off when the alarm was set.
     var speakNow = voiceEnabled && !wasEnabled && !quiet && state === "ringing";
     if (!voiceEnabled) stopVoiceMessages();
@@ -2979,6 +3119,21 @@
     // previewing cancelled the pre-scheduled alarm source; put it back
     if (state === "armed") scheduleAlarmAudio(true);
   }
+  // A preview plays one exact loop period, whose final chord is
+  // still ringing at the end (in the loop it rings on under the
+  // pickup). Fade the last stretch so a preview ends like a
+  // performance instead of being cut at the loop seam. The next
+  // play/preview/arm resets the gain, so nothing inherits the fade.
+  function schedulePreviewFade(style) {
+    if (!actx || !songGain) return;
+    var endCtx = actx.currentTime + 0.03 + passSeconds(style);
+    var fadeStart = Math.max(actx.currentTime, endCtx - 1.4);
+    var g = songGain.gain;
+    g.cancelScheduledValues(actx.currentTime);
+    g.setValueAtTime(1, actx.currentTime);
+    g.setValueAtTime(1, fadeStart);
+    g.linearRampToValueAtTime(0.0001, endCtx);
+  }
   function startPreview(noRoll) {
     if (!ensureAudio()) { statusText.textContent = "この端末では音を再生できませんでした"; return; }
     cancelSpeech();
@@ -2997,9 +3152,12 @@
     var cached = bufferCache[bufferKey(style, choir)];
     if (cached) {
       startBuffer(cached, actx.currentTime + 0.03, 0, false, endPreview);
+      schedulePreviewFade(style);
     } else if (!hasOffline()) {
       playSongInto(getLiveEnv(), style, actx.currentTime + 0.08, choir);
-      loopTimer = setTimeout(endPreview, passSeconds(style) * 1000);
+      // live voices decay past the period on their own; give the
+      // preview that tail before ending it
+      loopTimer = setTimeout(endPreview, (passSeconds(style) + 1.6) * 1000);
     } else {
       // Wait for the serialized render rather than synthesizing live
       // alongside it (the memory spike that reloaded the page).
@@ -3009,6 +3167,7 @@
         previewLabel.textContent = "試聴を止める";
         if (actx && actx.state !== "running") resumeAudio();
         startBuffer(buf, actx.currentTime + 0.03, 0, false, endPreview);
+        schedulePreviewFade(style);
       }).catch(function () {
         if (token === playToken && previewing) endPreview();
       });
