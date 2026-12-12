@@ -377,7 +377,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新5）</span>
+    <span class="version">2026-12-12版（更新6）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -415,33 +415,37 @@
   var ringStopTimer = null;
 
   /* ---------- audio: 蛍の光 (Auld Lang Syne), F major ---------- */
-  // [midi, beats] — dotted-quarter / eighth / quarter / quarter bars,
-  // pickup note at the head of each phrase.
+  // [midi, beats] — one-beat pickup, then 16 bars of 4/4 (65 beats).
+  // Most bars are dotted-quarter / eighth / quarter / quarter; the
+  // long note ending each 4-bar phrase is held 3 beats, leaving the
+  // last beat for the next phrase's pickup note. Verified bar by bar
+  // against the standard printed tune (verse + chorus).
   var MELODY = [
-    [60,1],
-    [65,1.5],[65,.5],[65,1],[69,1],
-    [67,1.5],[65,.5],[67,1],[69,1],
-    [65,1.5],[65,.5],[69,1],[72,1],
-    [74,3],[74,1],
-    [72,1.5],[69,.5],[69,1],[65,1],
-    [67,1.5],[65,.5],[67,1],[69,1],
-    [69,1.5],[65,.5],[62,1],[62,1],
-    [60,1],[65,3],[74,1],
-    [72,1.5],[69,.5],[69,1],[65,1],
-    [67,1.5],[65,.5],[67,1],[69,1],
-    [74,1.5],[72,.5],[69,1],[69,1],
-    [72,1],[74,3],[74,1],
-    [72,1.5],[69,.5],[69,1],[65,1],
-    [67,1.5],[65,.5],[67,1],[69,1],
-    [69,1.5],[65,.5],[62,1],[62,1],
-    [60,1],[65,4]
+    [60,1],                                        // pickup
+    [65,1.5],[65,.5],[65,1],[69,1],                // bar 1
+    [67,1.5],[65,.5],[67,1],[69,1],                // bar 2
+    [65,1.5],[65,.5],[69,1],[72,1],                // bar 3
+    [74,3],[74,1],                                 // bar 4
+    [72,1.5],[69,.5],[69,1],[65,1],                // bar 5
+    [67,1.5],[65,.5],[67,1],[69,1],                // bar 6
+    [65,1.5],[62,.5],[62,1],[60,1],                // bar 7
+    [65,3],[74,1],                                 // bar 8
+    [72,1.5],[69,.5],[69,1],[65,1],                // bar 9
+    [67,1.5],[65,.5],[67,1],[74,1],                // bar 10
+    [72,1.5],[69,.5],[69,1],[72,1],                // bar 11
+    [74,3],[74,1],                                 // bar 12
+    [72,1.5],[69,.5],[69,1],[65,1],                // bar 13
+    [67,1.5],[65,.5],[67,1],[69,1],                // bar 14
+    [65,1.5],[62,.5],[62,1],[60,1],                // bar 15
+    [65,4]                                         // bar 16
   ];
-  // soft bass root at each bar start: [beatOffset, midi]
+  // chord root at each bar start: [beatOffset, midi]
+  // F / C / F / Bb, with bars 7 and 15 turning Bb -> C on the last beat
   var BASS = [
     [1,53],[5,48],[9,53],[13,46],
-    [17,53],[21,48],[25,50],[29,48],[30,53],
-    [34,53],[38,48],[42,50],[46,48],
-    [51,53],[55,48],[59,50],[63,48],[64,53]
+    [17,53],[21,48],[25,46],[28,48],[29,53],
+    [33,53],[37,48],[41,53],[45,46],
+    [49,53],[53,48],[57,46],[60,48],[61,53]
   ];
   var SONG_BEATS = MELODY.reduce(function (s, n) { return s + n[1]; }, 0);
 
@@ -454,12 +458,11 @@
   };
   function songSeconds() { return SONG_BEATS * STYLES[styleId].beat; }
 
-  // chord tones (pad voicing) for each bass root: F / C / Bb / Dm
+  // chord tones (pad voicing) for each bass root: F / C / Bb
   var CHORD_TONES = {
     53: [57, 60, 65],
     48: [55, 60, 64],
-    46: [58, 62, 65],
-    50: [57, 62, 65]
+    46: [58, 62, 65]
   };
   var SEGMENTS = [[0, 53]].concat(BASS).map(function (b, i, arr) {
     var next = i + 1 < arr.length ? arr[i + 1][0] : SONG_BEATS;
@@ -700,9 +703,9 @@
 
   /* Orchestra arrangement, built in phrases rather than one flat texture:
      A (beats 0-16)  strings + flute melody, harp arpeggios, pizzicato bass
-     B (17-33)       + clarinet harmony a third below, horns, busier bass
-     C (34-50)       tutti climax: brass, celesta sparkle, string shimmer
-     D (51-68)       thinning back, harp glissando into the final chord   */
+     B (17-32)       + clarinet harmony a third below, horns, busier bass
+     C (33-48)       tutti climax: brass, celesta sparkle, string shimmer
+     D (49-65)       thinning back, harp glissando into the final chord   */
   function playSongInto(env, style, t0) {
     var beatSec = STYLES[style].beat;
     function at(beat) { return t0 + beat * beatSec; }
@@ -713,9 +716,11 @@
         tone(env, n[0], at(sb), n[1], 0.42, "triangle", beatSec);
         sb += n[1];
       });
-      BASS.forEach(function (seg) {
-        tone(env, seg[1], at(seg[0]), 3.4, 0.13, "sine", beatSec);
-        tone(env, seg[1] + 7, at(seg[0]), 3.4, 0.045, "sine", beatSec);
+      SEGMENTS.forEach(function (seg) {
+        if (seg.beat === 0) return;   // no bass under the pickup note
+        var d = Math.min(3.4, Math.max(seg.dur, 1));
+        tone(env, seg.root, at(seg.beat), d, 0.13, "sine", beatSec);
+        tone(env, seg.root + 7, at(seg.beat), d, 0.045, "sine", beatSec);
       });
       return;
     }
@@ -725,11 +730,11 @@
     MELODY.forEach(function (n) {
       var start = at(beat), dur = n[1] * beatSec;
       if (style === "orchestra") {
-        var phrase = beat < 17 ? 0 : beat < 34 ? 1 : beat < 51 ? 2 : 3;
+        var phrase = beat < 16 ? 0 : beat < 32 ? 1 : beat < 48 ? 2 : 3;
         var dyn = [0.92, 1.0, 1.13, 0.97][phrase];
         if (beat === 0) dyn *= 0.85;                 // soft pickup
-        if (beat >= 64) dyn = 1.05;                  // final note
-        var mdur = beat >= 64 ? dur : dur * 0.94;
+        if (beat >= 61) dyn = 1.05;                  // final note
+        var mdur = beat >= 61 ? dur : dur * 0.94;
         var vib = makeVibrato(env, start, mdur + 0.35, 9);
         // first violins: tight pair so the pitch stays focused
         sustain(env, n[0], start, mdur, 0.19 * dyn,
@@ -744,7 +749,7 @@
         sustain(env, n[0] - 12, start, mdur, 0.052 * dyn,
           { detunes: [0], cutoff: 760, attack: 0.08, release: 0.3, vibratoGain: vib });
         // clarinet harmony a third below, from the second phrase on
-        if (phrase >= 1 && n[1] >= 1 && beat < 64 && HARMONY_THIRD[n[0]]) {
+        if (phrase >= 1 && n[1] >= 1 && beat < 61 && HARMONY_THIRD[n[0]]) {
           sustain(env, HARMONY_THIRD[n[0]], start, mdur, 0.042 * dyn,
             { type: "triangle", detunes: [0], attack: 0.06, release: 0.25 });
         }
@@ -765,7 +770,7 @@
     SEGMENTS.forEach(function (seg) {
       var start = at(seg.beat), dur = seg.dur * beatSec;
       if (style === "orchestra") {
-        var phrase = seg.beat < 17 ? 0 : seg.beat < 34 ? 1 : seg.beat < 51 ? 2 : 3;
+        var phrase = seg.beat < 17 ? 0 : seg.beat < 33 ? 1 : seg.beat < 49 ? 2 : 3;
         // cellos and basses: root, with the fifth warming up later phrases
         sustain(env, seg.root, start, dur, 0.105,
           { detunes: [-4, 4], cutoff: 460, attack: 0.13, release: 0.5 });
@@ -791,7 +796,7 @@
             }
           });
           // horns take the inner chord tones from phrase B on
-          if (phrase === 1 || phrase === 2 || seg.beat === 64) {
+          if (phrase === 1 || phrase === 2 || seg.beat === 61) {
             [seg.tones[0], seg.tones[1]].forEach(function (m) {
               sustain(env, m, start, dur, 0.026,
                 { type: "triangle", detunes: [0], attack: 0.55, release: 0.5, swell: true });
@@ -804,7 +809,7 @@
             sustain(env, seg.root + 12, start, dur, 0.016,
               { detunes: [0], cutoff: 900, attack: 0.4, release: 0.5, swell: true });
           }
-          if (seg.beat === 64) {
+          if (seg.beat === 61) {
             // harp glissando and celesta into the final chord
             [65, 69, 72, 77, 81, 84, 89].forEach(function (m, i) {
               pluck(env, m, start + i * 0.11, 0.03, 2.6, HARP_HARM);
@@ -843,7 +848,7 @@
 
     if (style === "orchestra") {
       // timpani mark the phrase starts, the climax, and the final chord
-      [[1, 0.16], [17, 0.18], [34, 0.24], [42, 0.15], [51, 0.18], [64, 0.13]]
+      [[1, 0.16], [17, 0.18], [33, 0.24], [41, 0.15], [49, 0.18], [61, 0.13]]
         .forEach(function (hit) {
           var seg = SEGMENTS.filter(function (x) { return x.beat === hit[0]; })[0];
           if (seg) timpani(env, seg.root, at(hit[0]), hit[1]);
