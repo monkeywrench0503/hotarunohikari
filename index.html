@@ -308,6 +308,24 @@
       <button type="button" class="style-card" role="radio" aria-checked="true" data-style="orchestra" data-name="オーケストラ">
         オーケストラ
       </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="pops" data-name="ポップス">
+        ポップス
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="rock" data-name="ロック">
+        ロック
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="reggae" data-name="レゲエ">
+        レゲエ
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="hiphop" data-name="ヒップホップ">
+        ヒップホップ
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="citypop" data-name="シティポップ">
+        シティポップ
+      </button>
+      <button type="button" class="style-card" role="radio" aria-checked="false" data-style="electronica" data-name="エレクトロニカ">
+        エレクトロニカ
+      </button>
       <button type="button" class="style-card" role="radio" aria-checked="false" data-style="piano" data-name="ピアノ">
         ピアノ
       </button>
@@ -377,7 +395,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新6）</span>
+    <span class="version">2026-12-12版（更新7）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -404,7 +422,8 @@
   var state = "idle";            // idle | armed | ringing
   var targetAt = null;           // ms timestamp of the alarm
   var previewing = false;
-  var styleId = "orchestra";     // orchestra | piano | musicbox | simple
+  var styleId = "orchestra";     // orchestra | pops | rock | reggae | hiphop |
+                                 // citypop | electronica | piano | musicbox | simple
   var scheduledFor = null;       // targetAt value whose audio is pre-scheduled
   var scheduledCtxAt = null;     // AudioContext time the pre-scheduled song starts
   var keepAliveAudio = null;
@@ -451,11 +470,18 @@
 
   // beat: seconds per quarter note / reverb: hall wet level per arrangement
   var STYLES = {
-    orchestra: { beat: 0.68, reverb: 0.42 },
-    piano:     { beat: 0.62, reverb: 0.28 },
-    musicbox:  { beat: 0.56, reverb: 0.34 },
-    simple:    { beat: 0.62, reverb: 0.10 }
+    orchestra:   { beat: 0.68, reverb: 0.42 },
+    pops:        { beat: 0.50, reverb: 0.18 },
+    rock:        { beat: 0.46, reverb: 0.12 },
+    reggae:      { beat: 0.62, reverb: 0.26 },
+    hiphop:      { beat: 0.66, reverb: 0.16 },
+    citypop:     { beat: 0.54, reverb: 0.22 },
+    electronica: { beat: 0.50, reverb: 0.30 },
+    piano:       { beat: 0.62, reverb: 0.28 },
+    musicbox:    { beat: 0.56, reverb: 0.34 },
+    simple:      { beat: 0.62, reverb: 0.10 }
   };
+  var BAND_STYLES = ["pops", "rock", "reggae", "hiphop", "citypop", "electronica"];
   function songSeconds() { return SONG_BEATS * STYLES[styleId].beat; }
 
   // chord tones (pad voicing) for each bass root: F / C / Bb
@@ -640,6 +666,9 @@
   var HARP_HARM  = [[1, 1, "triangle"]];
   var BOX_HARM   = [[1, 1], [2, 0.22]];
   var PIZZ_HARM  = [[1, 1]];
+  var RHODES_HARM = [[1, 1], [2, 0.28], [3, 0.07]];
+  var GUITAR_HARM = [[1, 1, "triangle"], [2, 0.35], [3, 0.12]];
+  var SYNTH_HARM  = [[1, 1, "square"], [2, 0.12]];
 
   // sustained ensemble voice: detuned oscillators through a lowpass,
   // slow swell in, legato release, optional vibrato
@@ -662,9 +691,23 @@
       filter.type = "lowpass"; filter.Q.value = 0.4;
       filter.frequency.setValueAtTime(opts.cutoff * 0.75, startAt);
       filter.frequency.linearRampToValueAtTime(opts.cutoff, startAt + attack + 0.15);
-      filter.connect(g);
       voice.extra.push(filter);
     }
+    var shaper = null;
+    if (opts.drive) {
+      // soft-clip curve: electric-guitar grit without harsh aliasing
+      shaper = env.ctx.createWaveShaper();
+      var curve = new Float32Array(256), k = opts.drive;
+      for (var ci = 0; ci < 256; ci++) {
+        var x = ci / 128 - 1;
+        curve[ci] = (1 + k) * x / (1 + k * Math.abs(x));
+      }
+      shaper.curve = curve;
+      voice.extra.push(shaper);
+    }
+    if (filter && shaper) { filter.connect(shaper); shaper.connect(g); }
+    else if (filter) filter.connect(g);
+    else if (shaper) shaper.connect(g);
     var vibGain = opts.vibratoGain ||
       (opts.vibrato ? makeVibrato(env, startAt, durSec + release, opts.vibrato) : null);
     var detunes = opts.detunes || [0];
@@ -675,7 +718,7 @@
       o.detune.value = cents;
       if (vibGain) vibGain.connect(o.detune);
       var og = env.ctx.createGain(); og.gain.value = 1 / detunes.length;
-      o.connect(og); og.connect(filter || g);
+      o.connect(og); og.connect(filter || shaper || g);
       o.start(startAt); o.stop(startAt + durSec + release + 0.1);
       addOsc(env, voice, o, og);
     });
@@ -694,6 +737,90 @@
       var og = env.ctx.createGain(); og.gain.value = h[1];
       o.connect(og); og.connect(g);
       o.start(startAt); o.stop(startAt + 1.6);
+      addOsc(env, voice, o, og);
+    });
+  }
+
+  /* ---------- band primitives: drums and electric bass ----------
+     Noise comes from one shared buffer per environment; every drum
+     voice disconnects itself on end, like the pitched voices. */
+  function noiseBuffer(env) {
+    if (!env._noise) {
+      var rate = env.ctx.sampleRate, len = Math.floor(rate * 1.2);
+      env._noise = env.ctx.createBuffer(1, len, rate);
+      var data = env._noise.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    return env._noise;
+  }
+  function noiseHit(env, startAt, dur, peak, filterType, filterFreq) {
+    var voice = newVoice(env), g = voice.gain;
+    g.gain.setValueAtTime(peak, startAt);
+    g.gain.exponentialRampToValueAtTime(0.0008, startAt + dur);
+    var src = env.ctx.createBufferSource();
+    src.buffer = noiseBuffer(env);
+    src.loop = true;
+    var filter = env.ctx.createBiquadFilter();
+    filter.type = filterType; filter.frequency.value = filterFreq;
+    filter.Q.value = 0.7;
+    src.connect(filter); filter.connect(g);
+    voice.extra.push(filter);
+    src.start(startAt); src.stop(startAt + dur + 0.05);
+    addOsc(env, voice, src, null);
+  }
+  function kick(env, startAt, peak) {
+    var voice = newVoice(env), g = voice.gain;
+    g.gain.setValueAtTime(peak, startAt);
+    g.gain.exponentialRampToValueAtTime(0.0008, startAt + 0.24);
+    var o = env.ctx.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(150, startAt);
+    o.frequency.exponentialRampToValueAtTime(46, startAt + 0.11);
+    o.connect(g);
+    o.start(startAt); o.stop(startAt + 0.3);
+    addOsc(env, voice, o, null);
+  }
+  function snare(env, startAt, peak) {
+    noiseHit(env, startAt, 0.16, peak, "bandpass", 1900);
+    var voice = newVoice(env), g = voice.gain;
+    g.gain.setValueAtTime(peak * 0.55, startAt);
+    g.gain.exponentialRampToValueAtTime(0.0008, startAt + 0.09);
+    var o = env.ctx.createOscillator();
+    o.type = "triangle"; o.frequency.value = 196;
+    o.connect(g);
+    o.start(startAt); o.stop(startAt + 0.12);
+    addOsc(env, voice, o, null);
+  }
+  function hat(env, startAt, peak, open) {
+    noiseHit(env, startAt, open ? 0.32 : 0.05, peak, "highpass", 7500);
+  }
+  function crash(env, startAt, peak) {
+    noiseHit(env, startAt, 1.1, peak, "highpass", 5200);
+  }
+  function clap(env, startAt, peak) {
+    [0, 0.018, 0.036].forEach(function (off) {
+      noiseHit(env, startAt + off, 0.14, peak * 0.7, "bandpass", 1400);
+    });
+  }
+  // electric bass: fundamental plus a quiet octave so the pitch still
+  // reads on a phone speaker
+  function bassNote(env, midi, startAt, dur, peak, opts) {
+    opts = opts || {};
+    var voice = newVoice(env), g = voice.gain;
+    g.gain.setValueAtTime(0, startAt);
+    g.gain.linearRampToValueAtTime(peak, startAt + 0.008);
+    g.gain.setValueAtTime(peak * 0.82, startAt + Math.max(0.02, dur * 0.7));
+    g.gain.linearRampToValueAtTime(0.0001, startAt + dur + 0.04);
+    var filter = env.ctx.createBiquadFilter();
+    filter.type = "lowpass"; filter.frequency.value = opts.cutoff || 520;
+    filter.connect(g);
+    voice.extra.push(filter);
+    [[1, opts.type || "triangle", 1], [2, "sine", 0.34]].forEach(function (h) {
+      var o = env.ctx.createOscillator();
+      o.type = h[1]; o.frequency.value = freq(midi) * h[0];
+      var og = env.ctx.createGain(); og.gain.value = h[2];
+      o.connect(og); og.connect(filter);
+      o.start(startAt); o.stop(startAt + dur + 0.08);
       addOsc(env, voice, o, og);
     });
   }
@@ -757,6 +884,50 @@
         if (phrase === 2 && n[1] >= 1.5) {
           pluck(env, n[0] <= 69 ? n[0] + 24 : n[0] + 12, start, 0.011, 1.4, BOX_HARM);
         }
+      } else if (style === "pops") {
+        // bright synth lead with a piano doubling underneath
+        var pvib = makeVibrato(env, start, dur + 0.2, 6);
+        sustain(env, n[0], start, dur * 0.94, 0.145,
+          { detunes: [-4, 4], cutoff: 2900, attack: 0.03, release: 0.16, vibratoGain: pvib });
+        sustain(env, n[0] + 12, start, dur * 0.94, 0.028,
+          { type: "sine", detunes: [0], attack: 0.03, release: 0.16, vibratoGain: pvib });
+        pluck(env, n[0], start, 0.13, Math.max(1.4, dur + 0.8), PIANO_HARM);
+      } else if (style === "rock") {
+        // overdriven lead guitar, an octave-down shadow for weight
+        var rvib = makeVibrato(env, start, dur + 0.2, 11);
+        sustain(env, n[0], start, dur * 0.96, 0.19,
+          { detunes: [0], cutoff: 2300, drive: 14, attack: 0.02, release: 0.14, vibratoGain: rvib });
+        sustain(env, n[0] - 12, start, dur * 0.96, 0.055,
+          { detunes: [0], cutoff: 1100, drive: 10, attack: 0.02, release: 0.14, vibratoGain: rvib });
+      } else if (style === "reggae") {
+        // drawbar organ: fundamental + octave + a touch of fifth
+        sustain(env, n[0], start, dur * 0.92, 0.135,
+          { type: "triangle", detunes: [0], attack: 0.02, release: 0.1 });
+        sustain(env, n[0] + 12, start, dur * 0.92, 0.05,
+          { type: "sine", detunes: [0], attack: 0.02, release: 0.1 });
+        sustain(env, n[0] + 19, start, dur * 0.92, 0.018,
+          { type: "sine", detunes: [0], attack: 0.02, release: 0.1 });
+      } else if (style === "hiphop") {
+        // mellow Rhodes lead over the beat
+        pluck(env, n[0], start, 0.3, Math.max(2.2, dur + 1.4), RHODES_HARM);
+        pluck(env, n[0] + 12, start, 0.055, 1.6, RHODES_HARM);
+      } else if (style === "citypop") {
+        // glossy lead with a harmony a third below
+        var cvib = makeVibrato(env, start, dur + 0.2, 7);
+        sustain(env, n[0], start, dur * 0.94, 0.125,
+          { detunes: [-3, 3], cutoff: 3300, attack: 0.03, release: 0.16, vibratoGain: cvib });
+        sustain(env, n[0] + 12, start, dur * 0.94, 0.036,
+          { type: "sine", detunes: [0], attack: 0.03, release: 0.16, vibratoGain: cvib });
+        if (n[1] >= 1 && beat < 61 && HARMONY_THIRD[n[0]]) {
+          sustain(env, HARMONY_THIRD[n[0]], start, dur * 0.94, 0.034,
+            { type: "triangle", detunes: [0], attack: 0.04, release: 0.16 });
+        }
+      } else if (style === "electronica") {
+        // detuned supersaw lead with a square sub underneath
+        sustain(env, n[0], start, dur * 0.96, 0.15,
+          { detunes: [-13, -6, 0, 6, 13], cutoff: 3600, attack: 0.03, release: 0.18 });
+        sustain(env, n[0] - 12, start, dur * 0.96, 0.045,
+          { type: "square", detunes: [0], cutoff: 820, attack: 0.03, release: 0.18 });
       } else if (style === "piano") {
         pluck(env, n[0], start, 0.36, Math.max(2.6, dur + 1.6), PIANO_HARM);
       } else if (style === "musicbox") {
@@ -845,6 +1016,166 @@
         }
       }
     });
+
+    /* Band arrangements: drums and groove patterns run on the bar grid
+       (bars start at beats 1, 5, 9, ...), chords follow SEGMENTS so the
+       Bb -> C turnarounds in bars 7 and 15 land correctly. */
+    if (BAND_STYLES.indexOf(style) >= 0) {
+      var segAt = function (pos) {
+        var found = SEGMENTS[0];
+        SEGMENTS.forEach(function (s) { if (s.beat <= pos) found = s; });
+        return found;
+      };
+      var seventhOf = function (seg) {
+        // Fmaj7 / C7 / Bbmaj7 colour tone above the triad
+        return seg.root + 12 + (seg.root === 48 ? 10 : 11);
+      };
+
+      /* sustained / chordal layers, per chord segment */
+      SEGMENTS.forEach(function (seg) {
+        if (seg.beat === 0) return;   // pickup note plays alone
+        var start = at(seg.beat), dur = seg.dur * beatSec;
+        if (style === "pops") {
+          seg.tones.forEach(function (m) {
+            sustain(env, m + 12, start, dur, 0.012,
+              { detunes: [-5, 5], cutoff: 1900, attack: 0.4, release: 0.4, swell: true });
+          });
+        } else if (style === "rock") {
+          [0, 7, 12].forEach(function (off) {
+            sustain(env, seg.root + off, start, dur, 0.052,
+              { detunes: [0], cutoff: 1500, drive: 16, attack: 0.02, release: 0.12 });
+          });
+          sustain(env, seg.root + 19, start, dur, 0.028,
+            { detunes: [0], cutoff: 1700, drive: 16, attack: 0.02, release: 0.12 });
+        } else if (style === "reggae") {
+          if (seg.dur >= 2) {
+            seg.tones.forEach(function (m) {
+              sustain(env, m + 12, start, dur, 0.015,
+                { type: "triangle", detunes: [0], attack: 0.08, release: 0.3 });
+            });
+          }
+        } else if (style === "hiphop") {
+          var rhodesChord = function (when, peak) {
+            seg.tones.forEach(function (m, i) {
+              pluck(env, m + 12, when + i * 0.014, peak, 3.0, RHODES_HARM);
+            });
+            pluck(env, seventhOf(seg), when + 0.045, peak * 0.55, 2.6, RHODES_HARM);
+          };
+          rhodesChord(start, 0.062);
+          if (seg.dur >= 4) rhodesChord(at(seg.beat + 2), 0.042);
+          sustain(env, seg.root - 12, start, dur, 0.15,
+            { type: "sine", detunes: [0], attack: 0.03, release: 0.25 });
+        } else if (style === "citypop") {
+          seg.tones.forEach(function (m, i) {
+            pluck(env, m + 12, start + i * 0.012, 0.046, 2.4, RHODES_HARM);
+            sustain(env, m + 12, start, dur, 0.013,
+              { detunes: [-6, 6], cutoff: 2100, attack: 0.45, release: 0.45, swell: true });
+          });
+          pluck(env, seventhOf(seg), start + 0.04, 0.03, 2.2, RHODES_HARM);
+          if ([1, 9, 17, 25, 33, 41, 49, 57].indexOf(seg.beat) >= 0) {
+            seg.tones.forEach(function (m) {
+              sustain(env, m + 12, start, 0.22, 0.026,
+                { detunes: [0], cutoff: 1950, attack: 0.02, release: 0.1 });
+            });
+          }
+        } else if (style === "electronica") {
+          seg.tones.forEach(function (m) {
+            sustain(env, m, start, dur, 0.02,
+              { detunes: [-8, 8], cutoff: 1250, attack: 0.5, release: 0.5, swell: true });
+            sustain(env, m + 12, start, dur, 0.006,
+              { type: "sine", detunes: [0], attack: 0.6, release: 0.5 });
+          });
+        }
+      });
+
+      /* groove patterns on a 16th-note grid */
+      var cityBass = [0, null, 0, 12, null, 0, null, 7,
+                      0, null, 0, 12, null, 10, null, 7];
+      var popsBass = [0, 0, 7, 0, 0, 0, 7, 0];
+      for (var pos = 1; pos < SONG_BEATS; pos += 0.25) {
+        var seg2 = segAt(pos);
+        var bb = (pos - 1) % 4;                    // beat within the bar
+        var bar = Math.floor((pos - 1) / 4);
+        var t = at(pos);
+        var isBeat = bb % 1 === 0, isEighth = bb % 0.5 === 0;
+        var phraseStart = [1, 17, 33, 49].indexOf(pos) >= 0;
+
+        if (style === "pops") {
+          if (bb === 0 || bb === 2) kick(env, t, 0.5);
+          if (bb === 1 || bb === 3) snare(env, t, 0.2);
+          if (isEighth) hat(env, t, isBeat ? 0.05 : 0.032, bb === 3.5);
+          if (phraseStart) crash(env, t, 0.07);
+          if (isEighth) {
+            bassNote(env, seg2.root - 12 + popsBass[Math.round(bb * 2)],
+                     t, beatSec * 0.42, 0.14, {});
+          }
+          if (isBeat) {
+            seg2.tones.forEach(function (m, i) {
+              pluck(env, m + 12, t + i * 0.01, 0.04, 1.2, PIANO_HARM);
+            });
+          } else if (isEighth) {
+            seg2.tones.forEach(function (m, i) {
+              pluck(env, m + 12, t + i * 0.008, 0.018, 0.7, GUITAR_HARM);
+            });
+          }
+        } else if (style === "rock") {
+          if (bb === 0 || bb === 2 || (bb === 3.5 && bar >= 8 && bar < 12)) kick(env, t, 0.52);
+          if (bb === 1 || bb === 3) snare(env, t, 0.22);
+          if (isEighth) hat(env, t, 0.042, bb === 3.5);
+          if (phraseStart) crash(env, t, 0.08);
+          if (isEighth) {
+            bassNote(env, seg2.root - 12, t, beatSec * 0.45, 0.135,
+                     { type: "sawtooth", cutoff: 680 });
+          }
+        } else if (style === "reggae") {
+          if (!isEighth) continue;
+          hat(env, t, 0.032, false);
+          if (bb === 2) { kick(env, t, 0.52); snare(env, t, 0.13); }  // one drop
+          if (!isBeat) {   // offbeat skank
+            seg2.tones.forEach(function (m, i) {
+              pluck(env, m + 12, t + i * 0.01, 0.052, 0.34, GUITAR_HARM);
+            });
+          }
+          if (bb === 0) bassNote(env, seg2.root - 12, t, beatSec * 0.85, 0.16, { cutoff: 430 });
+          if (bb === 1.5) bassNote(env, seg2.root - 5, t, beatSec * 0.6, 0.13, { cutoff: 430 });
+          if (bb === 2.5) bassNote(env, seg2.root, t, beatSec * 0.6, 0.12, { cutoff: 430 });
+          if (bb === 3.5) bassNote(env, seg2.root - 5, t, beatSec * 0.4, 0.1, { cutoff: 430 });
+        } else if (style === "hiphop") {
+          var swing = Math.round(pos * 4) % 2 === 1 ? beatSec * 0.07 : 0;
+          hat(env, t + swing, isBeat ? 0.03 : 0.019, bb === 3.5);
+          if (bb === 0 || bb === 2.5 || (bb === 3.75 && bar % 2 === 1)) kick(env, t, 0.55);
+          if (bb === 1 || bb === 3) snare(env, t, 0.2);
+        } else if (style === "citypop") {
+          hat(env, t, isBeat ? 0.032 : 0.02, bb === 3.5);
+          if (bb === 0 || bb === 2.5) kick(env, t, 0.48);
+          if (bb === 1 || bb === 3) snare(env, t, 0.19);
+          var bassOff = cityBass[Math.round(bb * 4)];
+          if (bassOff !== null) {
+            bassNote(env, seg2.root - 12 + bassOff, t, beatSec * 0.2, 0.125,
+                     { cutoff: 720 });
+          }
+          if (bb % 1 === 0.75) {   // clean guitar chops
+            seg2.tones.forEach(function (m, i) {
+              pluck(env, m + 12, t + i * 0.008, 0.026, 0.24, GUITAR_HARM);
+            });
+          }
+        } else if (style === "electronica") {
+          if (isBeat) kick(env, t, 0.52);                       // four on the floor
+          if (bb === 1 || bb === 3) { clap(env, t, 0.16); snare(env, t, 0.1); }
+          if (isEighth && !isBeat) hat(env, t, 0.045, true);    // offbeat open hat
+          else hat(env, t, 0.016, false);
+          if (pos === 1 || pos === 33) crash(env, t, 0.06);
+          var arpNotes = [seg2.root + 12, seg2.tones[0] + 12, seg2.tones[1] + 12,
+                          seg2.tones[2] + 12, seg2.tones[1] + 12, seg2.tones[0] + 12,
+                          seg2.tones[2] + 12, seg2.tones[1] + 24];
+          pluck(env, arpNotes[Math.round(bb * 4) % 8], t, 0.04, 0.3, SYNTH_HARM);
+          if (isEighth && !isBeat) {
+            bassNote(env, seg2.root - 12, t, beatSec * 0.4, 0.15,
+                     { type: "sine", cutoff: 380 });
+          }
+        }
+      }
+    }
 
     if (style === "orchestra") {
       // timpani mark the phrase starts, the climax, and the final chord
