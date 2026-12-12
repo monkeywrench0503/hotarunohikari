@@ -547,7 +547,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新20）</span>
+    <span class="version">2026-12-12版（更新21）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -639,22 +639,25 @@
   var SONG_BEATS = MELODY.reduce(function (s, n) { return s + n[1]; }, 0);
 
   // beat: seconds per quarter note / reverb: hall wet level per arrangement
+  // Tempos stay in one relaxed band (0.60-0.68 s per beat) across every
+  // arrangement, beat-driven ones included, so the closing-time mood
+  // survives the groove.
   // trim: perceived-loudness compensation applied by normalizeBuffer().
   // Beat-driven arrangements feel louder than their measured level, so
   // they are aimed a little lower; soft ones (piano, bossa nova) a
   // little higher, so every arrangement lands at about the same volume.
   var STYLES = {
     orchestra:   { beat: 0.68, reverb: 0.42, trim: 1.00 },
-    pops:        { beat: 0.50, reverb: 0.18, trim: 0.90 },
+    pops:        { beat: 0.60, reverb: 0.18, trim: 0.90 },
     reggae:      { beat: 0.62, reverb: 0.26, trim: 0.92 },
     hiphop:      { beat: 0.66, reverb: 0.16, trim: 0.88 },
-    citypop:     { beat: 0.54, reverb: 0.22, trim: 0.90 },
+    citypop:     { beat: 0.62, reverb: 0.22, trim: 0.90 },
     piano:       { beat: 0.60, reverb: 0.34, trim: 1.03 },
-    disco:       { beat: 0.50, reverb: 0.20, trim: 0.87 },
+    disco:       { beat: 0.60, reverb: 0.20, trim: 0.87 },
     soul:        { beat: 0.60, reverb: 0.30, trim: 0.94 },
-    acidjazz:    { beat: 0.52, reverb: 0.20, trim: 0.90 },
+    acidjazz:    { beat: 0.62, reverb: 0.20, trim: 0.90 },
     gospel:      { beat: 0.60, reverb: 0.32, trim: 0.93 },
-    bossanova:   { beat: 0.56, reverb: 0.24, trim: 1.02 }
+    bossanova:   { beat: 0.64, reverb: 0.24, trim: 1.02 }
   };
   var STYLE_NAMES = {
     orchestra: "オーケストラ", pops: "ポップス", reggae: "レゲエ",
@@ -1320,21 +1323,18 @@
             { type: "triangle", detunes: [0], attack: 0.06, release: 0.22 });
         }
       } else if (style === "piano") {
-        // concert-pianist right hand: the tune in octaves, a harmony a
-        // third below on the long notes, dynamics shaped by phrase
+        // straight right hand: the tune with a soft octave doubling,
+        // one harmony note a third below on the long notes, and only
+        // a gentle swell across phrases
         var pPhrase = beat < 16 ? 0 : beat < 32 ? 1 : beat < 48 ? 2 : 3;
-        var pDyn = [0.9, 1.0, 1.16, 0.96][pPhrase];
+        var pDyn = [0.92, 1.0, 1.08, 0.97][pPhrase];
         if (beat === 0) pDyn *= 0.8;                  // soft pickup
         var pPeak = 0.38 * pDyn;
         var pSus = beat >= 61 ? 5.2 : Math.max(2.4, dur + 1.9);
         pianoNote(env, n[0], start, pPeak, pSus, 9);
-        pianoNote(env, n[0] + 12, start + 0.008, pPeak * 0.42, pSus * 0.8, 7);
-        if (pPhrase === 2 || beat >= 61) {            // big octaves at the climax
-          pianoNote(env, n[0] - 12, start, pPeak * 0.34, pSus, 7);
-        }
+        pianoNote(env, n[0] + 12, start, pPeak * 0.34, pSus * 0.8, 7);
         if (n[1] >= 1.5 && beat < 61 && HARMONY_THIRD[n[0]]) {
-          pianoNote(env, HARMONY_THIRD[n[0]], start + 0.012, pPeak * 0.26, pSus * 0.9, 6);
-          pianoNote(env, HARMONY_THIRD[n[0]] + 12, start + 0.02, pPeak * 0.13, pSus * 0.7, 5);
+          pianoNote(env, HARMONY_THIRD[n[0]], start, pPeak * 0.24, pSus * 0.9, 6);
         }
       }
       if (choir) {
@@ -1422,54 +1422,35 @@
           pluck(env, seg.tones[2] + 12, start, 0.02, 1.6, HARP_HARM);
         }
       } else if (style === "piano") {
-        // grand left hand: deep octave bass, then a sweeping arpeggio
-        // that climbs through the chord (16ths at the climax), with a
-        // flourish run into each phrase's pickup note
+        // straight left hand: the root sits still in the bass (struck
+        // again, same note, halfway through a long bar) and the chord
+        // is played as plain block chords on each beat, accents on
+        // beats 1 and 3. Plenty of notes, nothing runs anywhere.
         var pp = seg.beat < 17 ? 0 : seg.beat < 33 ? 1 : seg.beat < 49 ? 2 : 3;
-        var pdyn = [0.88, 1.0, 1.18, 0.95][pp];
+        var pdyn = [0.9, 1.0, 1.08, 0.96][pp];
         var seventh = seg.root + 12 + (seg.root === 48 ? 10 : 11);
+        var chord = [seg.tones[0], seg.tones[1], seg.tones[2], seg.tones[0] + 12];
         if (seg.beat === 61) {
-          // final chord: deep bass, rolled maj7 voicing, high sparkle
-          pianoNote(env, seg.root - 12, start, 0.34, 5.5, 8);
-          pianoNote(env, seg.root, start + 0.02, 0.2, 5.2, 7);
-          [seg.tones[0], seg.tones[1], seg.tones[2], seg.tones[0] + 12,
-           seg.tones[1] + 12, seventh, seg.tones[2] + 12].forEach(function (m, i) {
-            pianoNote(env, m, start + 0.05 + i * 0.055, 0.15, 4.8, 6);
+          // final chord, all together: deep bass under a full voicing
+          pianoNote(env, seg.root - 12, start, 0.32, 5.5, 8);
+          pianoNote(env, seg.root, start, 0.18, 5.2, 7);
+          chord.forEach(function (m) {
+            pianoNote(env, m, start, 0.13, 5.0, 6);
           });
-          pianoNote(env, 84, at(seg.beat + 2), 0.07, 3.2, 6);
-          pianoNote(env, 89, at(seg.beat + 3), 0.055, 3.0, 6);
-        } else if (seg.dur < 2) {
-          // pickup / turnaround: bass plus a quick rising arpeggio
-          pianoNote(env, seg.root - 12, start, 0.2 * pdyn, 2.6, 7);
-          [seg.root, seg.tones[0], seg.tones[1], seg.tones[2], seg.tones[0] + 12]
-            .forEach(function (m, i) {
-              pianoNote(env, m, at(seg.beat + i * 0.2), 0.085 * pdyn, 2.0, 5);
-            });
+          pianoNote(env, seventh, start, 0.085, 4.8, 6);
         } else {
-          pianoNote(env, seg.root - 12, start, 0.32 * pdyn, 3.8, 8);
-          pianoNote(env, seg.root, start + 0.015, 0.17 * pdyn, 3.4, 7);
-          if (seg.dur >= 3) {   // fifth in the bass halfway through
-            pianoNote(env, seg.root - 5, at(seg.beat + 2), 0.2 * pdyn, 3.0, 7);
-            pianoNote(env, seg.root + 7, at(seg.beat + 2) + 0.015, 0.1 * pdyn, 2.8, 6);
+          pianoNote(env, seg.root - 12, start, 0.3 * pdyn, 4.2, 8);
+          pianoNote(env, seg.root, start, 0.15 * pdyn, 3.8, 7);
+          if (seg.dur >= 3) {   // same root again at the half bar
+            pianoNote(env, seg.root - 12, at(seg.beat + 2), 0.17 * pdyn, 3.2, 7);
+            pianoNote(env, seg.root, at(seg.beat + 2), 0.085 * pdyn, 3.0, 6);
           }
-          var sweep = [seg.root, seg.tones[0], seg.tones[1], seg.tones[2],
-                       seg.tones[0] + 12, seg.tones[1] + 12, seventh,
-                       seg.tones[2] + 12, seg.tones[1] + 12, seg.tones[0] + 12,
-                       seg.tones[2], seg.tones[1]];
-          var step = pp === 2 ? 0.25 : 0.5;
-          var steps = Math.floor(seg.dur / step);
-          for (var s2 = 1; s2 < steps; s2++) {
-            var wave = 0.75 + 0.45 * Math.sin((s2 / steps) * Math.PI);
-            pianoNote(env, sweep[(s2 - 1) % sweep.length],
-                      at(seg.beat + s2 * step), 0.085 * pdyn * wave, 2.2, 5);
-          }
-          if ([13, 29, 45].indexOf(seg.beat) >= 0) {
-            [seg.tones[0], seg.tones[1], seg.tones[2], seg.tones[0] + 12,
-             seg.tones[1] + 12, seventh, seg.tones[2] + 12, seg.tones[0] + 24]
-              .forEach(function (m, i) {
-                pianoNote(env, m, at(seg.beat + 3 + i * 0.125),
-                          (0.05 + i * 0.008) * pdyn, 1.8, 5);
-              });
+          for (var cb = 0; cb < seg.dur; cb++) {
+            var accent = cb % 2 === 0 ? 1 : 0.72;
+            chord.forEach(function (m) {
+              pianoNote(env, m, at(seg.beat + cb),
+                        0.068 * pdyn * accent, 2.6, 5);
+            });
           }
         }
       }
