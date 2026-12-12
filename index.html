@@ -547,7 +547,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       <span id="updateLabel">最新版に更新する</span>
     </button>
-    <span class="version">2026-12-12版（更新15）</span>
+    <span class="version">2026-12-12版（更新16）</span>
   </div>
 
   <p class="lyric">蛍の光　窓の雪<br />書読む月日　重ねつつ</p>
@@ -706,6 +706,8 @@
      as a fallback for browsers without OfflineAudioContext, and its
      voices now disconnect themselves when they end. */
   var actx = null, master = null, songGain = null, duckGain = null;
+  var audioWasRunning = false;  // context reached "running" this session
+  var lastAutoResumeAt = 0;     // throttle for automatic resume attempts
   var liveNodes = [], loopTimer = null;   // live fallback voices only
   var currentSource = null;               // the one looping buffer source
   var lastPlayLoopAt = 0;                 // wall time playLoop last started
@@ -731,10 +733,43 @@
     return buf;
   }
 
-  function ensureAudio() {
+  function setPlaybackSession() {
     try {
-      if (navigator.audioSession) navigator.audioSession.type = "playback";
+      // Only assign when it actually changes: re-assigning the audio
+      // session type can itself interrupt a running AudioContext.
+      if (navigator.audioSession && navigator.audioSession.type !== "playback") {
+        navigator.audioSession.type = "playback";
+      }
     } catch (e) {}
+  }
+  function noteAudioRunning() {
+    if (actx && actx.state === "running") audioWasRunning = true;
+  }
+  // Resume the context whatever non-running state it is in. iOS uses
+  // "interrupted" (not "suspended") when something else -- the speech
+  // primer, the keep-alive media element, a system sound -- takes the
+  // audio session, and the old code only resumed from "suspended", so
+  // an interrupted context stayed silent until the user tapped the
+  // unlock button, even with the screen on and unlocked. Resolves to
+  // whether the context is running afterwards.
+  function resumeAudio() {
+    if (!actx) return Promise.resolve(false);
+    noteAudioRunning();
+    if (actx.state === "running") return Promise.resolve(true);
+    var p;
+    try { p = actx.resume(); } catch (e) { return Promise.resolve(false); }
+    if (p && p.then) {
+      return p.then(function () {
+        noteAudioRunning();
+        return actx.state === "running";
+      }).catch(function () { return false; });
+    }
+    noteAudioRunning();
+    return Promise.resolve(actx.state === "running");
+  }
+
+  function ensureAudio() {
+    setPlaybackSession();
     if (!actx) {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
@@ -744,7 +779,7 @@
       master = actx.createGain();
       master.gain.value = volume.value / 100 * 0.9;
       master.connect(comp);
-      duckGain = actx.createGain();     // lowers the song under the voice
+      duckGain = actx.createGain();     // song level while the voice speaks
       duckGain.connect(master);
       songGain = actx.createGain();     // whole-song gain (auto-stop fade)
       songGain.connect(duckGain);
@@ -754,6 +789,7 @@
       // button. A fresh page load still needs one tap: browsers do
       // not allow sound before the first user gesture.
       actx.onstatechange = function () {
+        noteAudioRunning();
         updateUnlock();
         updateNowPlaying();
         if (!actx || actx.state !== "running" || previewing) return;
@@ -763,7 +799,17 @@
         } else if (state === "armed") scheduleAlarmAudio();
       };
     }
-    if (actx.state === "suspended") actx.resume();
+    // Classic iOS unlock: play one silent sample while we are (usually)
+    // inside a tap handler, so the context is allowed to run later.
+    if (!audioWasRunning) {
+      try {
+        var silent = actx.createBufferSource();
+        silent.buffer = actx.createBuffer(1, 1, actx.sampleRate);
+        silent.connect(actx.destination);
+        silent.start(0);
+      } catch (e) {}
+    }
+    resumeAudio();
     return true;
   }
 
@@ -1960,9 +2006,7 @@
 
   function startKeepAlive() {
     keepAliveWanted = true;
-    try {
-      if (navigator.audioSession) navigator.audioSession.type = "playback";
-    } catch (e) {}
+    setPlaybackSession();
     try {
       if (!keepAliveAudio) {
         keepAliveAudio = document.createElement("audio");
@@ -2077,7 +2121,7 @@
     var delay = (targetAt - Date.now()) / 1000;
     if (delay < -RING_LIMIT_MS / 1000 || delay > 24 * 3600) return;
     if (!force && scheduledFor === targetAt && scheduledCtxAt !== null &&
-        Math.abs((actx.currentTime + delay) - scheduledCtxAt) <= 2) return;
+        Math.abs((actx.currentTime + delay) - scheduledCtxAt) <= 1) return;
     stopAudio();
     resetSongGain();
     var token = playToken, forTarget = targetAt, style = effectiveStyle(), choir = choirOn;
@@ -2184,23 +2228,22 @@
       } else if (state === "armed") scheduleAlarmAudio();
       updateUnlock();
     }
-    var p = actx.resume();
-    if (p && p.then) p.then(after).catch(after); else after();
+    resumeAudio().then(after);
   }
 
   /* ---------- voice message ----------
      When the song starts and voice messages are on, a fixed opening
      line ("そろそろお時間です。") is spoken 5 seconds in, whether or
-     not any names are registered. After that, every 15 seconds a
+     not any names are registered. After that, every 30 seconds a
      synthesized voice calls out one participant by name ("○○さん、…")
      with a randomly chosen closing-time line. The voice is simply
-     layered over the song (the song barely dips). Names and the
+     layered over the song. Names and the
      on/off choice are saved on this device. Note: speechSynthesis
      cannot be pre-scheduled like the song, so if the screen is
      locked the calls may wait until the phone is next unlocked. */
   var VOICE_INTRO = "そろそろお時間です。";
   var VOICE_INTRO_DELAY_MS = 5000;    // opening line, after the song starts
-  var VOICE_INTERVAL_MS = 15000;      // then a random call every 15 seconds
+  var VOICE_INTERVAL_MS = 30000;      // then a random call every 30 seconds
   var VOICE_PHRASES = [
     "今日は楽しめましたか？",
     "そろそろ時間ですが、飲み足りないですか？",
@@ -2345,10 +2388,12 @@
     return name + "さん、" + VOICE_PHRASES[idx];
   }
 
+  var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   function setDuck(level) {
     if (!actx || !duckGain) return;
     try {
-      duckGain.gain.setTargetAtTime(level, actx.currentTime, level < 1 ? 0.15 : 0.3);
+      duckGain.gain.setTargetAtTime(level, actx.currentTime, level !== 1 ? 0.15 : 0.3);
     } catch (e) {}
   }
   function clearSpeechTimers() {
@@ -2379,7 +2424,7 @@
     var token = voiceToken;
     var utter = new SpeechSynthesisUtterance(text);
     utter.lang = "ja-JP";
-    utter.rate = 1.14;   // about 1.2x the previous 0.95
+    utter.rate = 1.05;   // about 1.1x the original 0.95 (1.2x was too fast)
     utter.volume = 1;
     var picked = pickSpeechVoice();
     if (picked && picked.voice) utter.voice = picked.voice;
@@ -2393,8 +2438,11 @@
     utter.onend = done;
     utter.onerror = done;
     speechUtterances.push(utter);   // keep a reference (GC bug workaround)
-    // the voice is layered over the song; it only dips a touch
-    if (state === "ringing" || previewing) setDuck(0.9);
+    // The voice is layered over the song at full level: we no longer
+    // dip the song ourselves. iOS still ducks other audio on its own
+    // while speech plays, which a web page cannot switch off, so on
+    // iOS the song is lifted a little to partly offset that.
+    if (state === "ringing" || previewing) setDuck(IS_IOS ? 1.25 : 1);
     voiceHint.textContent = "「" + text + "」" +
       (picked && picked.bothAvailable
         ? "（" + (picked.gender === "male" ? "男性" : "女性") + "の声）"
@@ -2437,7 +2485,7 @@
 
   // Schedules the next spoken line. The first line of a ring is
   // always the fixed opening line; after that, random name calls
-  // follow every 15 seconds (start to start) while names exist.
+  // follow every 30 seconds (start to start) while names exist.
   function scheduleVoiceMessages(delayMs) {
     if (voiceTimer) return;
     if (!voiceEnabled || state !== "ringing") return;
@@ -2648,13 +2696,10 @@
     // than relying on the next tick, which may never fire if the
     // screen is locked immediately after setting.
     if (actx && actx.state !== "running") {
-      var resumeP = actx.resume();
-      if (resumeP && resumeP.then) {
-        resumeP.then(function () {
-          if (state === "armed") { startKeepAlive(); scheduleAlarmAudio(); }
-          updateUnlock();
-        }).catch(function () { updateUnlock(); });
-      }
+      resumeAudio().then(function () {
+        if (state === "armed") { startKeepAlive(); scheduleAlarmAudio(); }
+        updateUnlock();
+      });
     }
     updateUnlock();
     tick();
@@ -2688,12 +2733,26 @@
       updateUnlock();
       return;
     }
-    if (ensureAudio() && actx.state === "running") {
+    if (ensureAudio()) {
       startKeepAlive();
-      playLoop();
-      scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
+      if (actx.state === "running") {
+        playLoop();
+        scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
+      } else {
+        // Interrupted/suspended but the screen is on: resume and start
+        // by ourselves instead of waiting for a tap. The tick watchdog
+        // keeps retrying, and the unlock button remains as a fallback
+        // for a fresh page load that never had a user gesture.
+        resumeAudio().then(function (ok) {
+          if (ok && state === "ringing" && Date.now() - lastPlayLoopAt > 800) {
+            playLoop(true);
+            scheduleVoiceMessages(Math.max(800,
+              VOICE_INTRO_DELAY_MS - (targetAt === null ? 0 : Date.now() - targetAt)));
+          }
+          updateUnlock();
+        });
+      }
     }
-    // If audio is locked, unlockAudio() schedules the voice instead.
     updateUnlock();
   }
 
@@ -2715,21 +2774,21 @@
   }
 
   armBtn.addEventListener("click", function () {
-    primeSpeech();
     if (!alarmTime.value) { statusText.textContent = "時刻を選んでください"; alarmTime.focus(); return; }
     extendCount = 0;   // a fresh setting starts the extension count over
     var t = nextOccurrence(alarmTime.value);
     var day = t.getDate() === new Date().getDate() ? "今日" : "明日";
     arm(t, day + " " + alarmTime.value);
+    primeSpeech();   // after arming: priming first could interrupt the context
   });
 
   testChip.addEventListener("click", function () {
-    primeSpeech();
     extendCount = 0;
     var t = new Date(Date.now() + 60 * 1000);
     alarmTime.value = pad(t.getHours()) + ":" + pad(t.getMinutes());
     syncChips();
     arm(t, "1分後（" + pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds()) + "）");
+    primeSpeech();
   });
 
   cancelBtn.addEventListener("click", function () { disarm("設定を解除しました"); });
@@ -2739,7 +2798,6 @@
 
   Array.prototype.forEach.call(document.querySelectorAll(".snooze-btn"), function (btn) {
     btn.addEventListener("click", function () {
-      primeSpeech();
       var mins = +btn.getAttribute("data-minutes");
       var t = new Date(Date.now() + mins * 60000);
       var label = mins >= 60 ? "1時間" : mins + "分";
@@ -2751,6 +2809,7 @@
           label + "後の" + when + "にまた流れます";
       stopAudio();
       arm(t, label + "延長", { message: message });
+      primeSpeech();
     });
   });
   snoozeDismiss.addEventListener("click", function () {
@@ -2941,7 +3000,7 @@
       if (!previewing && actx && actx.state === "running") {
         var delay = left / 1000;
         if (scheduledFor !== targetAt ||
-            Math.abs((actx.currentTime + delay) - scheduledCtxAt) > 2) {
+            Math.abs((actx.currentTime + delay) - scheduledCtxAt) > 1) {
           scheduleAlarmAudio();
         }
       }
@@ -2965,6 +3024,26 @@
         !voiceTimer && actx && actx.state === "running" &&
         "speechSynthesis" in window && !window.speechSynthesis.speaking) {
       scheduleVoiceMessages(VOICE_INTRO_DELAY_MS);
+    }
+    // Auto-resume watchdog: if iOS interrupted the context after it had
+    // been running (speech primer, keep-alive element, a system sound),
+    // keep trying to resume it ourselves so the song starts on time
+    // with no tap, screen on or not. A context that never ran (fresh
+    // page load) still needs the unlock button's tap.
+    if ((state === "armed" || state === "ringing") && actx &&
+        actx.state !== "running" && audioWasRunning &&
+        now.getTime() - lastAutoResumeAt > 900) {
+      lastAutoResumeAt = now.getTime();
+      resumeAudio().then(function (ok) {
+        if (!ok) return;
+        if (state === "armed") scheduleAlarmAudio();
+        else if (state === "ringing" && Date.now() - lastPlayLoopAt > 800) {
+          playLoop(true);
+          scheduleVoiceMessages(Math.max(800,
+            VOICE_INTRO_DELAY_MS - (targetAt === null ? 0 : Date.now() - targetAt)));
+        }
+        updateUnlock();
+      });
     }
     updateUnlock();
     updateNowPlaying();
